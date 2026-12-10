@@ -195,13 +195,10 @@ export class ShadowSlayersBotClient {
             !(await this.db.getGuild(command.guildId))?.modules[sourceModule]) {
           throw new Error('This member role operation requires an enabled source module.');
         }
-        for (const change of command.payload.changes) {
-          const result = change.action === 'grant'
-            ? await this.grantRoleOnDiscord(liveGuild, command.payload.userId, change.roleName, change.reason)
-            : await this.removeRoleOnDiscord(liveGuild, command.payload.userId, change.roleName, change.reason);
-          if (!result.ok) return result;
-        }
-        return { ok: true };
+        const { changes, userId } = command.payload;
+        return executeMemberRoleChanges(changes, (change) => change.action === 'grant'
+          ? this.grantRoleOnDiscord(liveGuild, userId, change.roleName, change.reason)
+          : this.removeRoleOnDiscord(liveGuild, userId, change.roleName, change.reason));
       }
       case 'member.getRoleNames': {
         const result: Record<string, string[] | null> = {};
@@ -1436,3 +1433,4 @@ export class ShadowSlayersBotClient {
     }
   }
 }
+import { executeMemberRoleChanges } from './services/member-role-changes.ts';

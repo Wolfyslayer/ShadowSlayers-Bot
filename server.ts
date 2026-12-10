@@ -1335,7 +1335,14 @@ async function bootstrap() {
         return;
       }
       if (!command.result.ok) {
-        res.status(502).json({ error: command.result.error || `Failed to assign ${parsed.data.clanRank} on Discord.` });
+        const appliedCount = command.result.appliedCount ?? 0;
+        const cause = command.result.error || `Failed to assign ${parsed.data.clanRank} on Discord.`;
+        res.status(502).json({
+          error: appliedCount > 0
+            ? `Discord role update partially completed (${appliedCount}/${changes.length}). Check the member's roles before retrying. ${cause}`
+            : cause,
+          appliedCount,
+        });
         return;
       }
       member.clanRank = parsed.data.clanRank;

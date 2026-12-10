@@ -71,7 +71,7 @@ export interface BotControlResultMap {
     created: { key: string; name: string; channelId: string | null }[];
     error?: string;
   };
-  'member.applyRoleChanges': { ok: boolean; error?: string };
+  'member.applyRoleChanges': { ok: boolean; error?: string; appliedCount?: number };
   'member.getRoleNames': Record<string, string[] | null>;
   'rolePanel.publish': { ok: boolean; messageId?: string; error?: string };
   'rules.publish': { ok: boolean; messageId?: string; error?: string };
