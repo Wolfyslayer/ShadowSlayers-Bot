@@ -52,7 +52,7 @@ Status is based on repository inspection, not assumptions from UI labels. “Exi
 - [ ] Remove, disable or correctly implement controls that currently have no working operation. Onboarding buttons reflect module state. Ticket creation is a dashboard record. Discord announcement delivery is explicitly unavailable.
 - [x] Remove the manual scheduler control from the dashboard. The legacy API route remains an explicit HTTP 503 for older dashboard versions.
 - [ ] Apply module toggles consistently to navigation, routes, commands and bot event handlers. Overview shortcuts now use the same module policy as the sidebar.
-- [ ] Add clear loading, success, failure and offline states; never show a successful UI state for an unverified Discord operation.
+- [ ] Add clear loading, success, failure and offline states. Setup feedback now distinguishes verified, partial and unverified outcomes, with regression coverage.
 - [ ] Reconcile documentation with actual route behavior.
 - **Acceptance:** every visible control has a verified end-to-end behavior or is explicitly marked unavailable.
 - **Tests:** automated dashboard guild method/path contract and critical route-declaration checks, command capability and bot-offline regression tests. These are static and local checks; live acceptance belongs to Phase 1.5.
