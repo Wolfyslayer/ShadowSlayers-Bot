@@ -49,6 +49,7 @@ Status is based on repository inspection, not assumptions from UI labels. “Exi
 ### Phase 0.7 – Dashboard/API functional audit and repair
 - Bot dispatch has regression coverage for offline, stale, standby and wrong-guild runtimes.
 - Language publishing requires a verified category ID and distinct Discord channel IDs for every intended channel before saving the language as enabled.
+- Rules and role-panel publishing require a Discord message ID before recording success.
 - The dependency audit flagged `websocket-driver`. The lockfile now resolves the patched release.
 - **Status:** scheduler control removed. Navigation, feature API routes, commands, setup, role panels, queue actions and message handlers honor module flags. Shared role jobs carry a signed source module. Disabled community jobs stay pending; retention and temporary-grant cleanup continue. Dashboard guild snapshots are scoped to the active session and guild. Remaining controls and API contracts are under audit.
 - [x] Map dashboard actions to routes, capabilities, persistence and bot effects in [Dashboard API audit](docs/DASHBOARD_API_AUDIT.md).

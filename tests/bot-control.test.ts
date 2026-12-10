@@ -1,12 +1,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { isBotAvailableForGuild, type BotControlCommand } from '../packages/shared/src/bot-control.ts';
+import { isBotAvailableForGuild, isVerifiedPublication, type BotControlCommand } from '../packages/shared/src/bot-control.ts';
 import {
   signBotControlCommand,
   signBotControlResult,
   verifyBotControlCommand,
   verifyBotControlResult,
 } from '../packages/shared/src/bot-control-signature.ts';
+
+test('Discord publication requires an identified message as well as a success result', () => {
+  assert.equal(isVerifiedPublication({ ok: true, messageId: '123456789012345678' }), true);
+  assert.equal(isVerifiedPublication({ ok: true }), false);
+  assert.equal(isVerifiedPublication({ ok: true, messageId: 'unknown' }), false);
+  assert.equal(isVerifiedPublication({ ok: false, messageId: '123456789012345678' }), false);
+});
 
 test('Discord dispatch rejects offline, stale, standby and other-guild runtimes', () => {
   const now = Date.parse('2026-12-10T12:00:00Z');

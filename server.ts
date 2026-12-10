@@ -3,6 +3,8 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import { loadEnv } from './packages/config/src/env.ts';
 import { createDatabaseAdapter } from './packages/database/src/adapter.ts';
 import { createEmptyGuild } from './packages/database/src/empty-guild.ts';
+import { isBotAvailableForGuild, isVerifiedPublication } from './packages/shared/src/bot-control.ts';
+import { hasCompleteLanguageChannels } from './packages/shared/src/language-channel-result.ts';
 import {
   calculateCompleteness,
   createLanguageDraft,
@@ -1420,7 +1422,7 @@ async function bootstrap() {
     }
 
     const pubRes = command.result;
-    if (!pubRes.ok) {
+    if (!isVerifiedPublication(pubRes)) {
       await recordDashboardAudit(
         guild.guildId,
         req.sessionUser!,
@@ -1481,7 +1483,7 @@ async function bootstrap() {
     }
 
     const pubRes = command.result;
-    if (!pubRes.ok) {
+    if (!isVerifiedPublication(pubRes)) {
       await recordDashboardAudit(
         guild.guildId,
         req.sessionUser!,
@@ -2619,5 +2621,3 @@ bootstrap().catch((err) => {
   console.error('[ShadowSlayers] Fatal startup error:', err);
   process.exit(1);
 });
-import { isBotAvailableForGuild } from './packages/shared/src/bot-control.ts';
-import { hasCompleteLanguageChannels } from './packages/shared/src/language-channel-result.ts';

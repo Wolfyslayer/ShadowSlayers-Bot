@@ -126,3 +126,7 @@ export function isBotAvailableForGuild(
   return runtime.connected && runtime.mode === 'live_gateway' &&
     Math.abs(now - updatedAt) <= 30_000 && runtime.guildIds.includes(guildId);
 }
+
+export function isVerifiedPublication(result: { ok: boolean; messageId?: string }): boolean {
+  return result.ok && typeof result.messageId === 'string' && /^\d{17,20}$/.test(result.messageId);
+}
