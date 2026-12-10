@@ -1168,16 +1168,18 @@ async function bootstrap() {
     }
 
     const discordResult = command.result;
-    if (!discordResult.ok) {
+    if (!hasCompleteLanguageChannels(discordResult, preview.channels.map((channel) => channel.key))) {
+      const error = discordResult.error ||
+        'Discord channel creation could not be fully verified. Check the server before retrying.';
       await recordDashboardAudit(
         guild.guildId,
         req.sessionUser!,
         'channel_create',
         code,
         preview.categoryName,
-        `Failed to create language channels on Discord for "${preview.categoryName}": ${discordResult.error}`,
+        `Failed to verify language channels on Discord for "${preview.categoryName}": ${error}`,
       );
-      res.status(502).json({ error: discordResult.error || 'Discord failed to create language channels.' });
+      res.status(502).json({ error });
       return;
     }
 
@@ -2618,3 +2620,4 @@ bootstrap().catch((err) => {
   process.exit(1);
 });
 import { isBotAvailableForGuild } from './packages/shared/src/bot-control.ts';
+import { hasCompleteLanguageChannels } from './packages/shared/src/language-channel-result.ts';
