@@ -298,7 +298,7 @@ async function bootstrap() {
         error: `Could not read bot runtime status: ${err instanceof Error ? err.message : String(err)}`,
       };
     }
-    if (!runtime.connected || !runtime.guildIds.includes(guildId)) {
+    if (!isBotAvailableForGuild(runtime, guildId)) {
       return {
         ok: false,
         status: 503,
@@ -2617,3 +2617,4 @@ bootstrap().catch((err) => {
   console.error('[ShadowSlayers] Fatal startup error:', err);
   process.exit(1);
 });
+import { isBotAvailableForGuild } from './packages/shared/src/bot-control.ts';

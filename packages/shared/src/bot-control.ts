@@ -116,3 +116,13 @@ export interface BotRuntimeSnapshot {
   startedAt: string | null;
   updatedAt: string;
 }
+
+export function isBotAvailableForGuild(
+  runtime: Pick<BotRuntimeSnapshot, 'connected' | 'mode' | 'guildIds' | 'updatedAt'>,
+  guildId: string,
+  now = Date.now(),
+): boolean {
+  const updatedAt = Date.parse(runtime.updatedAt);
+  return runtime.connected && runtime.mode === 'live_gateway' &&
+    Math.abs(now - updatedAt) <= 30_000 && runtime.guildIds.includes(guildId);
+}
