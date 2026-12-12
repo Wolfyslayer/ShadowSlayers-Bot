@@ -31,3 +31,11 @@ test('public guild mutation routes declare their capability and feature module',
     ), path);
   }
 });
+
+test('template drafts require current server settings permission for both reads and writes', () => {
+  for (const method of ['get', 'put']) {
+    assert.ok(server.includes(
+      `app.${method}('/api/guild/:guildId/server-template', requireAuth('settings.manage')`,
+    ));
+  }
+});

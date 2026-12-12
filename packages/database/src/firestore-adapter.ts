@@ -420,6 +420,31 @@ export class FirestoreDatabaseAdapter implements DatabaseAdapter {
     }));
   }
 
+  async claimTemplateApplication(guildId: string, commandId: string, revision: string, now = Date.now()): Promise<boolean> {
+    const db = this.getClient();
+    const guild = db.collection('guilds').doc(assertSafeDocId(guildId, 'guildId'));
+    const lease = guild.collection('setup').doc('templateApplication');
+    return this.withRetry('claimTemplateApplication', () => db.runTransaction(async tx => {
+      const [guildSnap, leaseSnap] = await Promise.all([tx.get(guild), tx.get(lease)]);
+      const draft = guildSnap.data()?.serverTemplateDraft as GuildState['serverTemplateDraft'];
+      if (draft?.revision !== revision) return false;
+      const expiresAt = leaseSnap.data()?.expiresAt;
+      if (typeof expiresAt === 'number' && expiresAt > now) return false;
+      tx.set(lease, { commandId, expiresAt: now + 600_000 });
+      return true;
+    }));
+  }
+
+  async releaseTemplateApplication(guildId: string, commandId: string): Promise<void> {
+    const db = this.getClient();
+    const guild = db.collection('guilds').doc(assertSafeDocId(guildId, 'guildId'));
+    const lease = guild.collection('setup').doc('templateApplication');
+    await this.withRetry('releaseTemplateApplication', () => db.runTransaction(async tx => {
+      const current = await tx.get(lease);
+      if (current.data()?.commandId === commandId) tx.set(lease, { commandId: null, expiresAt: 0 });
+    }));
+  }
+
   async saveGuild(guild: GuildState): Promise<void> {
     const versionedGuild = guild as GuildState & { _revision?: number };
     const expectedRevision = versionedGuild._revision;

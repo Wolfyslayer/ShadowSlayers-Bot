@@ -96,12 +96,13 @@ Status is based on repository inspection, not assumptions from UI labels. “Exi
 - **Tests:** ticket expiry/replay, wrong user, wrong guild, permission revocation and fragment-link round trip. Live popup behavior is part of Phase 1.5.
 
 ### Phase 1.0 – Empty-first Server Template Maker
-- [ ] Create a visual server structure editor for categories, text channels, voice channels and descriptions.
-- [ ] Create/configure roles and permission overwrites with safe previews.
-- [ ] Allow channel selection for welcome, logs, moderation, tickets and other enabled modules.
-- [ ] Show a complete diff/preview before applying any Discord changes.
-- [ ] Apply changes idempotently and report partial failures with retry support.
-- [ ] Never delete, rename or overwrite existing Discord resources without a separate explicit confirmation.
+- **Status:** implementing the empty-first template editor. Shared validation covers resource definitions and scoped references. A server manager can load and save one versioned draft per guild through the API. Concurrent updates return a conflict. The dashboard can edit the empty-first channel structure and save the draft. Roles and channel permission overwrites can be edited. The bot can compute an additive plan from a current Discord inventory and execute an unchanged plan. The dashboard now requests a live preview and explicitly confirms additions over the signed bot queue. Templates can assign text channels to enabled modules. Applications are serialized per guild with a Firestore lease. Child channels preserve category permission overwrites by default. Live acceptance is tracked in Phase 1.5.
+- [x] Create a visual server structure editor for categories, text channels, voice channels and descriptions.
+- [x] Create/configure roles and permission overwrites with safe previews.
+- [x] Allow channel selection for welcome, logs, moderation, tickets and other enabled modules.
+- [x] Show a complete diff/preview before applying any Discord changes.
+- [x] Apply changes idempotently and report partial failures with retry support.
+- [x] Never delete, rename or overwrite existing Discord resources without a separate explicit confirmation.
 - **Acceptance:** users can design a server from an empty canvas and safely apply only the approved changes.
 
 ### Phase 1.1 – Per-guild module and built-in command selection
@@ -136,7 +137,8 @@ Status is based on repository inspection, not assumptions from UI labels. “Exi
 - **Acceptance:** documented threat model, tested recovery and no known cross-guild access path.
 
 ### Phase 1.5 – Final end-to-end QA and release
-- [ ] Verify Phase 0.9 in Discord and the deployed dashboard on mobile and desktop. Install in a disposable guild and check the welcome and private /setup link. Complete Discord OAuth, confirm the selected guild and authorized switching, then check wrong-account, revoked-permission, expired and reused links.
+- [ ] Verify Phase 1.0 in a disposable Discord server. Save an empty-first draft with roles, a category, text and voice channels, inherited and explicit permission overwrites, and an enabled module channel. Compare the preview with the actual resources, retry after a partial failure, and verify a conflicting existing resource stays intact. Repeat with a second guild to verify isolation.
+- [ ] Verify Phase 0.9 in Discord and the deployed dashboard on mobile and desktop. Install in a disposable guild and check the welcome and private /setup link. The owner confirmed that Discord OAuth via /setup opens the correct guild in production. Verify authorized switching and check wrong-account, revoked-permission, expired and reused links.
 - [ ] Run Phase 0.8 live acceptance on two Discord guilds. Verify that changing a module refreshes only the intended guild's commands, enabling generic discovery adds no legacy resources, role restrictions apply to dashboard and bot actions, and setup confirmation cannot cross guilds.
 - [ ] Run Phase 0.7 live acceptance for visible controls using the dashboard API audit. Verify module toggles, unavailable controls, offline behavior, partial setup and role changes, verified publishing, and isolation when switching between two guilds.
 - [ ] Run deferred manual acceptance checks from earlier phases in a coordinated deployment. For Phase 0.6, compare Discord member IDs and counts with Firestore and dashboard, test join, rename and role changes, leave/rejoin without losing progress, restart and Gateway resume, and confirm a concurrent API write cannot overwrite a newer bot write.
