@@ -114,6 +114,7 @@ Status is based on repository inspection, not assumptions from UI labels. “Exi
 - **Acceptance:** each guild has an independent feature set and no legacy module is enabled by assumption.
 
 ### Phase 1.2 – Custom Command Builder
+- **Status:** shared command validation, safe renderer, and permission predicates are implemented. Persistence, publishing, runtime and dashboard integration are pending.
 - [ ] Create custom slash commands without editing bot source code.
 - [ ] Support safe response types: text, embeds, variables, links and ephemeral/public replies.
 - [ ] Configure required permissions, allowed roles and channel restrictions.
