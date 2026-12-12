@@ -401,6 +401,25 @@ export class FirestoreDatabaseAdapter implements DatabaseAdapter {
     });
   }
 
+  async redeemSetupNonce(guildId: string, nonce: string, expiresAt: number, now = Date.now()): Promise<boolean> {
+    const safeGuildId = assertSafeDocId(guildId, 'guildId');
+    if (!/^[\w-]{32}$/.test(nonce) || !Number.isSafeInteger(expiresAt) ||
+        expiresAt <= now || expiresAt > now + 300_000) return false;
+    const guild = this.getClient().collection('guilds').doc(safeGuildId);
+    const state = guild.collection('setup').doc('redeemed');
+    return this.withRetry('redeemSetupNonce', () => this.getClient().runTransaction(async (tx) => {
+      const [guildSnap, stateSnap] = await Promise.all([tx.get(guild), tx.get(state)]);
+      if (!guildSnap.exists) return false;
+      const stored = stateSnap.data()?.nonces ?? {};
+      if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return false;
+      const current = Object.fromEntries(Object.entries(stored)
+        .filter(([, expiry]) => typeof expiry === 'number' && expiry > now));
+      if (Object.hasOwn(current, nonce) || Object.keys(current).length >= 128) return false;
+      tx.set(state, { nonces: { ...current, [nonce]: expiresAt } });
+      return true;
+    }));
+  }
+
   async saveGuild(guild: GuildState): Promise<void> {
     const versionedGuild = guild as GuildState & { _revision?: number };
     const expectedRevision = versionedGuild._revision;

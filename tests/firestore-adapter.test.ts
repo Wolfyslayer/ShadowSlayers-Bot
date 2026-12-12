@@ -154,6 +154,19 @@ function createInMemoryFirestoreClient(opts?: { failTransientCount?: number; fat
   return { client, store, getAttempts: () => attempts };
 }
 
+test('setup nonce redemption persists across adapter instances and rejects replay and expiry', async () => {
+  const { client } = createInMemoryFirestoreClient();
+  const first = new FirestoreDatabaseAdapter({ client, defaultGuildId: 'setup-guild' });
+  const second = new FirestoreDatabaseAdapter({ client });
+  await first.init();
+  const nonce = 'a'.repeat(32);
+  const now = 1760000000000;
+  assert.equal(await first.redeemSetupNonce('setup-guild', nonce, now + 1000, now), true);
+  assert.equal(await second.redeemSetupNonce('setup-guild', nonce, now + 1000, now), false);
+  assert.equal(await second.redeemSetupNonce('setup-guild', 'b'.repeat(32), now, now), false);
+  assert.equal(await first.redeemSetupNonce('unknown-guild', nonce, now + 1000, now), false);
+});
+
 test('FirestoreDatabaseAdapter initializes meta + default guild, isolates guilds, and persists audit logs & tasks', async () => {
   const { client } = createInMemoryFirestoreClient();
   const adapter = new FirestoreDatabaseAdapter({
