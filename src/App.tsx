@@ -63,6 +63,7 @@ const RecruitmentView = lazy(() => import('./components/views/RecruitmentView').
 const CommunityView = lazy(() => import('./components/views/CommunityView').then((module) => ({ default: module.CommunityView })));
 const ClanView = lazy(() => import('./components/views/ClanView').then((module) => ({ default: module.ClanView })));
 const CommandsView = lazy(() => import('./components/views/CommandsView').then((module) => ({ default: module.CommandsView })));
+const CustomCommandsView = lazy(() => import('./components/views/CustomCommandsView').then(module => ({ default: module.CustomCommandsView })));
 const ServerTemplateView = lazy(() => import('./components/views/ServerTemplateView').then(module => ({ default: module.ServerTemplateView })));
 const SettingsView = lazy(() => import('./components/views/SettingsView').then((module) => ({ default: module.SettingsView })));
 
@@ -88,6 +89,7 @@ const GUILD_TOOLS_NAV = [
   { id: 'community', label: 'Community', icon: Activity },
   { id: 'clan', label: 'Clan', icon: Swords },
   { id: 'commands', label: 'Commands', icon: Terminal },
+  { id: 'custom-commands', label: 'Custom commands', icon: Terminal },
 ];
 
 type ConnectionState = 'checking' | 'online' | 'offline';
@@ -848,6 +850,8 @@ export default function App() {
                   }}
                 />
               )}
+
+              {activeTab === 'custom-commands' && <CustomCommandsView key={guildId} guildId={guildId} token={token} />}
 
               {activeTab === 'server-template' && (
                 <ServerTemplateView key={guildId} guildId={guildId} token={token} modules={data.guild.modules} />

@@ -304,3 +304,21 @@ while Scheduler is active requires a separate confirmation in Settings.
 Existing guilds keep their module configuration and built-in commands unless
 an administrator changes the choices. No manual migrations, variables or new
 bot permissions are required for these controls.
+
+### Phase 1.2 custom commands
+
+Publish the matching API and dashboard first, then update the Lunafy package
+from the same release. In **Custom commands**, create a command, save the
+draft, run a preview and confirm publication. Preview renders a sample reply
+without executing effects. Editing a draft leaves the current published version
+active until the new draft is published. Unpublishing stops execution immediately
+and the Discord command list is reconciled on the next registration refresh.
+
+Each guild can keep up to 20 custom commands. Role actions must be published by
+the Discord server owner and apply only to the caller. In addition to configured
+channel, permission and role restrictions, both the caller and the bot need
+Manage Roles and must be allowed to manage the selected low-privilege role.
+Discord mentions are suppressed. Explicit hyperlinks belong in the HTTPS button.
+
+No manual migration or new environment variable is required. The role action is
+optional and may require adding Manage Roles to the bot where it is used.
