@@ -1,3 +1,4 @@
+import { applyServerTemplate, previewServerTemplate, readTemplateInventory } from './services/server-template.ts';
 import crypto from 'crypto';
 import {
   ActionRowBuilder,
@@ -180,6 +181,50 @@ export class ShadowSlayersBotClient {
     }
 
     switch (command.operation) {
+      case 'serverTemplate.preview':
+      case 'serverTemplate.apply': {
+        const [guild, actor, bot] = await Promise.all([
+          this.db.getGuild(command.guildId),
+          liveGuild.members.fetch({ user: command.actorUserId, force: true }),
+          liveGuild.members.fetchMe({ force: true }),
+        ]);
+        const draft = guild?.serverTemplateDraft;
+        if (!guild || !draft || draft.revision !== command.payload.revision) {
+          throw new Error('The saved template changed. Reload the draft and preview again.');
+        }
+        const access = {
+          id: liveGuild.id, name: liveGuild.name, owner: liveGuild.ownerId === actor.id,
+          permissions: actor.permissions.bitfield.toString(), roleIds: [...actor.roles.cache.keys()],
+        };
+        if (!hasDiscordDashboardCapability(access, 'settings.manage') ||
+            !allowsGuildRolePolicy(guild, access, 'settings.manage')) {
+          throw new Error('Server settings permission is required.');
+        }
+        if (command.operation === 'serverTemplate.preview') {
+          return previewServerTemplate(draft, await readTemplateInventory(liveGuild));
+        }
+
+        const required = new Set([PermissionFlagsBits.ManageChannels, PermissionFlagsBits.ManageRoles]);
+        for (const role of draft.template.roles) {
+          for (const permission of role.permissions) required.add(PermissionFlagsBits[permission]);
+        }
+        for (const channel of draft.template.channels) {
+          for (const rule of channel.overwrites) {
+            for (const permission of [...rule.allow, ...rule.deny]) required.add(PermissionFlagsBits[permission]);
+          }
+        }
+        if (!actor.permissions.has([...required]) || !bot.permissions.has([...required])) {
+          throw new Error('Both the actor and bot need Manage Channels, Manage Roles, and all permissions used by the template.');
+        }
+        const result = await applyServerTemplate(liveGuild, draft, command.payload.fingerprint);
+        await this.db.appendAuditLog(command.guildId, {
+          id: `template-${command.id}`, guildId: command.guildId, category: 'config_change', summary: 'Applied server template',
+          details: { status: result.status, created: result.entries.filter(entry => entry.status === 'created').length },
+          createdAt: new Date().toISOString(), actorId: actor.id, actorName: command.actorUsername,
+          targetId: command.guildId, targetName: liveGuild.name,
+        });
+        return result;
+      }
       case 'guild.rescan': {
         const snapshot = await this.rescanLiveGuild(command.payload.snapshot, command.guildId);
         if (!snapshot) throw new Error(`Could not rescan guild ${command.guildId}: Discord Gateway unavailable.`);

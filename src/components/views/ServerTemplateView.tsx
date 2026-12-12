@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { serverTemplateSchema, templatePermission, type ServerTemplate, type ServerTemplateDraft } from '../../../packages/shared/src/server-template';
+import { serverTemplateSchema, templatePermission, type ServerTemplate, type ServerTemplateDraft, type ServerTemplatePreview, type ServerTemplateResult } from '../../../packages/shared/src/server-template';
 import { apiRequest } from '../../lib/api';
 import { useLocale } from '../../lib/LocaleProvider';
 
@@ -12,6 +12,9 @@ export function ServerTemplateView({ guildId, token }: { guildId: string; token:
   const [revision, setRevision] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [preview, setPreview] = useState<ServerTemplatePreview | null>(null);
+  const [result, setResult] = useState<ServerTemplateResult | null>(null);
+  const [savedTemplate, setSavedTemplate] = useState<ServerTemplate | null>(null);
   const [notice, setNotice] = useState('');
   const endpoint = `/api/guild/${guildId}/server-template`;
 
@@ -22,6 +25,7 @@ export function ServerTemplateView({ guildId, token }: { guildId: string; token:
         if (!current) return;
         setTemplate(draft?.template ?? empty);
         setRevision(draft?.revision ?? null);
+        setSavedTemplate(draft?.template ?? null);
         setLoaded(true);
       })
       .catch(error => {
@@ -68,6 +72,9 @@ export function ServerTemplateView({ guildId, token }: { guildId: string; token:
         method: 'PUT', token, body: { expectedRevision: revision, template: parsed.data },
       });
       setRevision(draft.revision);
+      setSavedTemplate(draft.template);
+      setPreview(null);
+      setResult(null);
       setTemplate(draft.template);
       setNotice(t('Template draft saved'));
     } catch (error) {
@@ -77,6 +84,41 @@ export function ServerTemplateView({ guildId, token }: { guildId: string; token:
     }
   };
 
+  const requestPreview = async () => {
+    setSaving(true);
+    setNotice('');
+    setPreview(null);
+    setResult(null);
+    try {
+      const response = await apiRequest<{ preview: ServerTemplatePreview }>(`${endpoint}/preview`, {
+        method: 'POST', token, body: { revision },
+      });
+      setPreview(response.preview);
+    } catch (error) {
+      setNotice(error instanceof Error ? t(error.message) : t('Unable to preview template'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const apply = async () => {
+    if (!preview) return;
+    setSaving(true);
+    setNotice('');
+    setPreview(null);
+    try {
+      const response = await apiRequest<{ result: ServerTemplateResult }>(`${endpoint}/apply`, {
+        method: 'POST', token, body: { confirmed: true, revision: preview.revision, fingerprint: preview.fingerprint },
+      });
+      setResult(response.result);
+    } catch (error) {
+      setNotice(error instanceof Error ? t(error.message) : t('Unable to apply template'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const unchanged = template === savedTemplate;
   const kinds = { category: t('Category'), text: t('Text channel'), voice: t('Voice channel') };
   const categories = template.channels.filter(channel => channel.kind === 'category');
 
@@ -199,6 +241,57 @@ export function ServerTemplateView({ guildId, token }: { guildId: string; token:
           </fieldset>
         ))}
         <button type="button" className="ss-button-primary" onClick={() => void save()}>{t('Save template draft')}</button>
+        <button type="button" className="ss-button-secondary" disabled={!revision || !unchanged}
+          onClick={() => void requestPreview()}>{t('Preview Discord changes')}</button>
+        {preview && unchanged && (
+          <section aria-label={t('Preview Discord changes')} className="space-y-3">
+            <ul className="space-y-2">
+              {preview.entries.map(entry => {
+                const channel = template.channels.find(item => item.key === entry.key);
+                const role = template.roles.find(item => item.key === entry.key);
+                const parent = template.channels.find(item => item.key === channel?.parent);
+                const action = { create: 'Create', keep: 'Keep', conflict: 'Conflict' }[entry.action];
+                return (
+                  <li key={`${entry.kind}-${entry.key}`} className="rounded border border-white/10 p-3">
+                    <strong>{t(action)} · {entry.name}</strong>
+                    <div className="text-sm">{entry.kind === 'role' ? t('Role') : kinds[entry.kind]}{parent ? ` · ${parent.name}` : ''}</div>
+                    {channel?.topic && <p>{channel.topic}</p>}
+                    {entry.kind === 'role' && role?.permissions.map(permission => t(permission)).join(', ')}
+                    {entry.kind !== 'role' && channel?.overwrites.map(rule => (
+                      <p key={rule.role}>
+                        {template.roles.find(item => item.key === rule.role)?.name ?? rule.role}
+                        {rule.allow.length > 0 && ` · ${t('Allow')} ${rule.allow.map(permission => t(permission)).join(', ')}`}
+                        {rule.deny.length > 0 && ` · ${t('Deny')} ${rule.deny.map(permission => t(permission)).join(', ')}`}
+                      </p>
+                    ))}
+                  </li>
+                );
+              })}
+            </ul>
+            {preview.entries.some(entry => entry.action === 'conflict') && <p>{t('Resolve conflicts in the draft before applying.')}</p>}
+            {preview.entries.some(entry => entry.action === 'create') && !preview.entries.some(entry => entry.action === 'conflict') && (
+              <button type="button" className="ss-button-primary" onClick={() => void apply()}>{t('Confirm and create in Discord')}</button>
+            )}
+          </section>
+        )}
+        {result && (
+          <section aria-label={t('Discord result')}>
+            <p role="status">{t({
+              complete: 'Discord template applied',
+              partial: 'Some changes did not complete. Preview again before retrying.',
+              stale: 'Discord changed. Preview again before retrying.',
+              conflict: 'Resolve conflicts in the draft before applying.',
+            }[result.status])}</p>
+            <ul>
+              {result.entries.map(entry => (
+                <li key={`${entry.kind}-${entry.key}`}>
+                  {(entry.kind === 'role' ? template.roles : template.channels).find(item => item.key === entry.key)?.name ?? entry.key}
+                  {' · '}{t({ created: 'Created', kept: 'Kept', failed: 'Failed', skipped: 'Skipped' }[entry.status])}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
       </fieldset>
       {!loaded && !notice && <p role="status">{t('Loading…')}</p>}
       {notice && <p role="status" className="whitespace-pre-line">{notice}</p>}

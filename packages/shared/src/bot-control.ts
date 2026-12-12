@@ -1,3 +1,4 @@
+import type { ServerTemplatePreview, ServerTemplateResult } from './server-template.ts';
 import type {
   ClanRankName,
   ModerationActionType,
@@ -6,6 +7,8 @@ import type {
 } from './types.ts';
 
 export interface BotControlPayloadMap {
+  'serverTemplate.preview': { revision: string };
+  'serverTemplate.apply': { revision: string; fingerprint: string };
   'guild.rescan': { snapshot: ServerDiscoverySnapshot };
   'guild.setup': {
     snapshot: ServerDiscoverySnapshot;
@@ -56,6 +59,8 @@ export interface BotControlPayloadMap {
 }
 
 export interface BotControlResultMap {
+  'serverTemplate.preview': ServerTemplatePreview;
+  'serverTemplate.apply': ServerTemplateResult;
   'guild.rescan': ServerDiscoverySnapshot;
   'guild.setup': {
     snapshot: ServerDiscoverySnapshot;

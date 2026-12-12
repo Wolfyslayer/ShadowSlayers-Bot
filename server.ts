@@ -2595,6 +2595,41 @@ async function bootstrap() {
     res.json({ draft });
   });
 
+  app.post('/api/guild/:guildId/server-template/preview', requireAuth('settings.manage'), async (req: AuthenticatedRequest, res) => {
+    const guild = await db.getGuild(req.params.guildId);
+    const draft = guild?.serverTemplateDraft;
+    if (!draft || req.body?.revision !== draft.revision) {
+      res.status(409).json({ error: 'Save the latest template draft before previewing.' });
+      return;
+    }
+    const command = await dispatchBotCommand(req.params.guildId, req.sessionUser!, 'serverTemplate.preview', { revision: draft.revision });
+    if (!command.ok) {
+      res.status(command.status).json({ error: command.error });
+      return;
+    }
+    res.json({ preview: command.result });
+  });
+
+  app.post('/api/guild/:guildId/server-template/apply', requireAuth('settings.manage'), async (req: AuthenticatedRequest, res) => {
+    const { confirmed, revision, fingerprint } = req.body ?? {};
+    if (confirmed !== true || typeof revision !== 'string' || typeof fingerprint !== 'string' ||
+        !/^[0-9a-f]{64}$/.test(fingerprint)) {
+      res.status(400).json({ error: 'Confirm the current preview to apply the template.' });
+      return;
+    }
+    const guild = await db.getGuild(req.params.guildId);
+    if (!guild?.serverTemplateDraft || guild.serverTemplateDraft.revision !== revision) {
+      res.status(409).json({ error: 'The saved template changed. Reload the draft and preview again.' });
+      return;
+    }
+    const command = await dispatchBotCommand(req.params.guildId, req.sessionUser!, 'serverTemplate.apply', { revision, fingerprint });
+    if (!command.ok) {
+      res.status(command.status).json({ error: command.error });
+      return;
+    }
+    res.json({ result: command.result });
+  });
+
   app.patch('/api/guild/:guildId/settings', requireAuth('settings.manage'), async (req: AuthenticatedRequest, res) => {
     const guild = await db.getGuild(req.params.guildId);
     if (!guild) {
