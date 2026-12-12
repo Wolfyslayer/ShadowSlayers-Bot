@@ -20,6 +20,7 @@ env:
   GCP_PROJECT_ID: shadowslayers-7f48f
   CLOUD_RUN_SERVICE: shadowslayers-api
   CLOUD_RUN_REGION: europe-west4
+  DASHBOARD_API_URL: https://shadowslayers-api-vloo4dmzfa-ez.a.run.app
 
 jobs:
   deploy:
@@ -87,7 +88,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          revision_suffix="g${GITHUB_SHA:0:8}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          echo "expected_revision=${CLOUD_RUN_SERVICE}-${revision_suffix}" >> "$GITHUB_OUTPUT"
           gcloud run deploy "$CLOUD_RUN_SERVICE" \
+            --revision-suffix "$revision_suffix" \
             --source . \
             --build-service-account "projects/$GCP_PROJECT_ID/serviceAccounts/shadowslayers-api-build@$GCP_PROJECT_ID.iam.gserviceaccount.com" \
             --project "$GCP_PROJECT_ID" \
@@ -107,19 +111,39 @@ jobs:
           echo "deployed_revision=$deployed_revision" >> "$GITHUB_OUTPUT"
 
       - name: Verify deployed API health or restore previous revision
+        if: ${{ always() && steps.before.outcome == 'success' && steps.deploy.outcome != 'skipped' }}
         env:
+          EXPECTED_REVISION: ${{ steps.deploy.outputs.expected_revision }}
+          DEPLOYED_REVISION: ${{ steps.deploy.outputs.deployed_revision }}
+          DEPLOY_OUTCOME: ${{ steps.deploy.outcome }}
           SERVICE_URL: ${{ steps.deploy.outputs.service_url }}
           PREVIOUS_REVISION: ${{ steps.before.outputs.previous_revision }}
         shell: bash
         run: |
           set -euo pipefail
-          if ! curl --fail --silent --show-error --retry 5 --retry-delay 5 \
+          verify_release() {
+            local traffic code
+            [[ "$DEPLOY_OUTCOME" == success && -n "$EXPECTED_REVISION" && "$DEPLOYED_REVISION" == "$EXPECTED_REVISION" ]] || return 1
+            traffic="$(gcloud run services describe "$CLOUD_RUN_SERVICE" --project "$GCP_PROJECT_ID" \
+              --region "$CLOUD_RUN_REGION" --format='json(status.traffic)')" || return 1
+            jq -e --arg revision "$EXPECTED_REVISION" \
+              '[.status.traffic[] | select(.revisionName == $revision) | (.percent // 0)] | add == 100' \
+              <<< "$traffic" >/dev/null || return 1
+            curl --fail --silent --show-error --retry 5 --retry-delay 5 --retry-all-errors --max-time 15 \
+              "$DASHBOARD_API_URL/api/live" --output live.json || return 1
+            node -e "if(require('./live.json').ok !== true) process.exit(1)" || return 1
+            code="$(curl --silent --show-error --max-time 15 --output template-auth.json --write-out '%{http_code}' \
+              "$DASHBOARD_API_URL/api/guild/00000000000000000/server-template")" || return 1
+            [[ "$code" == 401 ]] || return 1
+            node -e "if(require('./template-auth.json').error !== 'Authentication required') process.exit(1)" || return 1
+          }
+          if ! verify_release || ! curl --fail --silent --show-error --retry 5 --retry-delay 5 \
             --retry-all-errors --max-time 15 "$SERVICE_URL/api/health" --output health.json \
             || ! node -e "const h=require('./health.json'); if(h.ok !== true || h.databaseAdapter !== 'firestore') process.exit(1)" \
             || ! curl --fail --silent --show-error --retry 5 --retry-delay 5 \
               --retry-all-errors --max-time 15 "$SERVICE_URL/api/auth/status" --output auth-status.json \
             || ! node -e "const h=require('./auth-status.json'); if(h.discordOAuthConfigured !== true) process.exit(1)"; then
-            echo "Readiness or Discord OAuth verification failed; restoring traffic to $PREVIOUS_REVISION" >&2
+            echo "Revision, dashboard API route, readiness or Discord OAuth verification failed; restoring traffic to $PREVIOUS_REVISION" >&2
             gcloud run services update-traffic "$CLOUD_RUN_SERVICE" \
               --project "$GCP_PROJECT_ID" \
               --region "$CLOUD_RUN_REGION" \
