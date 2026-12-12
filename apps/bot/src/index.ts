@@ -689,6 +689,12 @@ export class ShadowSlayersBotClient {
         if (!ch || !('permissionOverwrites' in ch)) {
           return { ok: false, error: `Text channel #${params.channelName} not found on Discord guild.` };
         }
+        const channelPermission = params.action === 'purge' ? PermissionFlagsBits.ManageMessages
+          : params.action === 'lock' || params.action === 'unlock' ? PermissionFlagsBits.ManageRoles
+            : PermissionFlagsBits.ManageChannels;
+        if (!ch.permissionsFor(actor).has([PermissionFlagsBits.ViewChannel, channelPermission])) {
+          return { ok: false, error: 'The acting member lacks the required permission in this channel.' };
+        }
         if (params.action === 'lock') {
           await ch.permissionOverwrites.edit(liveGuild.id, { SendMessages: false }, { reason: params.reason });
         } else if (params.action === 'unlock') {
@@ -697,6 +703,8 @@ export class ShadowSlayersBotClient {
           await ch.setRateLimitPerUser(Math.max(0, Math.min(21600, params.durationMinutes ?? 10)), params.reason);
         } else if (params.action === 'purge' && 'bulkDelete' in ch) {
           await ch.bulkDelete(Math.min(100, Math.max(1, params.durationMinutes ?? 10)), true);
+        } else {
+          return { ok: false, error: 'This Discord channel does not support the requested moderation action.' };
         }
         return { ok: true };
       }

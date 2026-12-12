@@ -68,6 +68,7 @@ Status is based on repository inspection, not assumptions from UI labels. “Exi
 - Pin the Firebase Admin transitive database compatibility package to the latest Node 22-compatible release in its supported range. The API container build is verified separately.
 - The module catalog owns both command-category and individual command-root assignments.
 - Gateway slash commands use native Discord privileges. Live moderation revalidates the actor and checks the target's live Discord hierarchy before applying member actions.
+- Channel moderation also checks the actor's effective channel permissions and rejects unsupported channel operations.
 - Discovery can run without legacy templates. Additive legacy setup and rank inference require the clan module; membership verification uses the guild's configured role.
 - **Status:** strict module settings and independent defaults are in place. Dashboard navigation and commands use the shared catalog. The bot refreshes guild registration after module changes without re-uploading identical command lists. Runtime manifest metadata and generic authorization remain in progress.
 - [ ] Separate generic guild settings from legacy clan-rank, language-role and ShadowSlayers-specific assumptions.
