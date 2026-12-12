@@ -65,6 +65,7 @@ Status is based on repository inspection, not assumptions from UI labels. “Exi
 - **Tests:** automated dashboard guild method/path contract and critical route-declaration checks, command capability and bot-offline regression tests. These are static and local checks; live acceptance belongs to Phase 1.5.
 
 ### Phase 0.8 – Generic guild model and modular bot foundation
+- The module catalog owns both command-category and individual command-root assignments.
 - Gateway command authorization begins using native Discord privileges. Executing moderation still requires the legacy hierarchy until native actor/target checks are wired.
 - Discovery can run without legacy templates. Additive legacy setup and rank inference require the clan module; membership verification uses the guild's configured role.
 - **Status:** strict module settings and independent defaults are in place. Dashboard navigation and commands use the shared catalog. The bot refreshes guild registration after module changes without re-uploading identical command lists. Runtime manifest metadata and generic authorization remain in progress.

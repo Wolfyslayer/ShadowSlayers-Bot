@@ -14,13 +14,14 @@ type ModuleId = keyof GuildModulesConfig;
 interface ModuleManifest {
   navigation: readonly string[];
   commandCategories: readonly string[];
+  commandRoots?: readonly string[];
   dependencies: readonly ModuleId[];
 }
 
 export const GUILD_MODULES: Readonly<Record<ModuleId, ModuleManifest>> = {
-  discovery: { navigation: ['discovery', 'channels'], commandCategories: [], dependencies: [] },
+  discovery: { navigation: ['discovery', 'channels'], commandCategories: [], commandRoots: ['setup','permissions'], dependencies: [] },
   multilingual: { navigation: ['languages'], commandCategories: [], dependencies: [] },
-  onboarding: { navigation: [], commandCategories: [], dependencies: [] },
+  onboarding: { navigation: [], commandCategories: [], commandRoots: ['rules','onboarding'], dependencies: [] },
   roles: { navigation: ['roles'], commandCategories: ['Roles'], dependencies: [] },
   moderation: { navigation: ['moderation'], commandCategories: ['Moderation'], dependencies: [] },
   automod: { navigation: ['automod'], commandCategories: ['AutoMod'], dependencies: [] },
@@ -28,7 +29,7 @@ export const GUILD_MODULES: Readonly<Record<ModuleId, ModuleManifest>> = {
   progression: { navigation: ['statistics'], commandCategories: [], dependencies: [] },
   recruitment: { navigation: ['recruitment'], commandCategories: ['Recruitment'], dependencies: [] },
   tickets: { navigation: ['tickets', 'support'], commandCategories: ['Support'], dependencies: [] },
-  community: { navigation: ['community'], commandCategories: ['Community'], dependencies: [] },
+  community: { navigation: ['community'], commandCategories: ['Community'], commandRoots: ['custom-response'], dependencies: [] },
   clan: { navigation: ['clan'], commandCategories: ['Clan'], dependencies: [] },
   scheduler: { navigation: [], commandCategories: [], dependencies: [] },
 };
@@ -39,8 +40,10 @@ export function moduleForNavigation(tab: string): ModuleId | undefined {
   return moduleEntries.find(([, manifest]) => manifest.navigation.includes(tab))?.[0];
 }
 
-export function moduleForCommandCategory(category: string): ModuleId | undefined {
-  return moduleEntries.find(([, manifest]) => manifest.commandCategories.includes(category))?.[0];
+export function moduleForCommand(name: string, category: string): ModuleId | undefined {
+  const root = name.split(' ')[0];
+  return moduleEntries.find(([, manifest]) => manifest.commandRoots?.includes(root))?.[0] ??
+    moduleEntries.find(([, manifest]) => manifest.commandCategories.includes(category))?.[0];
 }
 
 export function createDisabledModules(): GuildModulesConfig {

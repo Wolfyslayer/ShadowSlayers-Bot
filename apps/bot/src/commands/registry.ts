@@ -794,11 +794,7 @@ function normalizeChannelName(raw: string, fallbackChannel: string): string {
 }
 
 export function commandModule(command: Pick<CommandDescriptor, 'name' | 'category'>): keyof GuildState['modules'] | undefined {
-  const root = command.name.split(' ')[0];
-  if (root === 'setup' || root === 'permissions') return 'discovery';
-  if (root === 'rules' || root === 'onboarding') return 'onboarding';
-  if (root === 'custom-response') return 'community';
-  return moduleForCommandCategory(command.category);
+  return moduleForCommand(command.name, command.category);
 }
 
 export function commandsForModules(modules: GuildState['modules']): CommandDescriptor[] {
@@ -2163,4 +2159,4 @@ async function createModerationCase(
     data: { caseId, discordExecutionStatus },
   };
 }
-import { moduleForCommandCategory } from '../../../../packages/shared/src/guild-modules.ts';
+import { moduleForCommand } from '../../../../packages/shared/src/guild-modules.ts';
