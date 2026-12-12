@@ -39,3 +39,12 @@ test('template drafts require current server settings permission for both reads 
     ));
   }
 });
+
+test('guild feature settings require the settings capability and validate dependency confirmation', () => {
+  const start = server.indexOf("app.patch('/api/guild/:guildId/settings', requireAuth('settings.manage')");
+  assert.ok(start >= 0);
+  const route = server.slice(start, server.indexOf('  // Slash Command Simulator', start));
+  assert.match(route, /confirmedDependents/);
+  assert.match(route, /change\.enabledDependents\.every/);
+  assert.match(route, /configurableCommandRoots\.includes/);
+});

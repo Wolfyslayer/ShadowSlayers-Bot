@@ -106,11 +106,11 @@ Status is based on repository inspection, not assumptions from UI labels. “Exi
 - **Acceptance:** users can design a server from an empty canvas and safely apply only the approved changes.
 
 ### Phase 1.1 – Per-guild module and built-in command selection
-- **Status:** configurable Discord command roots are persisted per guild and enforced in command listings, registration and execution. The dashboard catalogue and dependency controls are pending.
-- [ ] Build a clear module catalogue with descriptions, dependencies and required Discord permissions.
-- [ ] Let each guild enable/disable built-in modules and commands independently.
-- [ ] Hide or disable module navigation and slash commands when the module is off.
-- [ ] Explain dependencies and prevent disabling a required dependency without confirmation.
+- **Status:** configurable Discord command roots are persisted per guild and enforced in command listings, registration and execution. Settings lists module descriptions, bot permissions, dependencies and configurable command roots. Both dashboard and Discord settings paths enforce module dependencies. Live acceptance is deferred to Phase 1.5.
+- [x] Build a clear module catalogue with descriptions, dependencies and required Discord permissions.
+- [x] Let each guild enable/disable built-in modules and commands independently.
+- [x] Hide or disable module navigation and slash commands when the module is off.
+- [x] Explain dependencies and prevent disabling a required dependency without confirmation.
 - **Acceptance:** each guild has an independent feature set and no legacy module is enabled by assumption.
 
 ### Phase 1.2 – Custom Command Builder
@@ -138,6 +138,7 @@ Status is based on repository inspection, not assumptions from UI labels. “Exi
 - **Acceptance:** documented threat model, tested recovery and no known cross-guild access path.
 
 ### Phase 1.5 – Final end-to-end QA and release
+- [ ] Verify Phase 1.1 across two live guilds. Toggle a module and one of its command roots in one guild only, verify Discord registration and stale interaction denial, then confirm dependency cancellation and the explicit cascade. New guilds must have no legacy module enabled.
 - [ ] Verify Phase 1.0 in a disposable Discord server. Save an empty-first draft with roles, a category, text and voice channels, inherited and explicit permission overwrites, and an enabled module channel. Compare the preview with the actual resources, retry after a partial failure, and verify a conflicting existing resource stays intact. Repeat with a second guild to verify isolation.
 - [ ] Verify Phase 0.9 in Discord and the deployed dashboard on mobile and desktop. Install in a disposable guild and check the welcome and private /setup link. The owner confirmed that Discord OAuth via /setup opens the correct guild in production. Verify authorized switching and check wrong-account, revoked-permission, expired and reused links.
 - [ ] Run Phase 0.8 live acceptance on two Discord guilds. Verify that changing a module refreshes only the intended guild's commands, enabling generic discovery adds no legacy resources, role restrictions apply to dashboard and bot actions, and setup confirmation cannot cross guilds.

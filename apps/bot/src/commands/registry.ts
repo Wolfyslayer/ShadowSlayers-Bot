@@ -810,6 +810,13 @@ const commandRoot = (name: string) => name.split(' ')[0];
 export const configurableCommandRoots = [...new Set(SLASH_COMMANDS.map(command => commandRoot(command.name)))]
   .filter(root => root !== protectedCommandRoot);
 
+export const builtInCommandCatalogue: BuiltInCommandOption[] = configurableCommandRoots.map(root => {
+  const commands = SLASH_COMMANDS.filter(command => commandRoot(command.name) === root);
+  const requiredModules = [...new Set(commands.flatMap(command => commandModule(command) ?? []))];
+  if (root === 'legacy-setup') requiredModules.push('clan');
+  return { root, requiredModules, subcommands: commands.map(command => command.name).filter(name => name !== root) };
+});
+
 export function isBuiltInCommandEnabled(
   command: CommandDescriptor,
   modules: GuildState['modules'],
@@ -1233,7 +1240,7 @@ export async function executeSlashCommand(
           message: `Modules: ${Object.entries(guild.modules).map(([k, v]) => `${k}=${v}`).join(', ')}`,
         };
       }
-      if (!(modKey in guild.modules)) {
+      if (!Object.hasOwn(guild.modules, modKey)) {
         return {
           ok: false,
           title: 'Unknown Module',
@@ -1242,7 +1249,17 @@ export async function executeSlashCommand(
       }
       const boolArg = getBoolArg(ctx.args, 'enabled');
       const nextEnabled = boolArg !== undefined ? boolArg : !guild.modules[modKey];
-      guild.modules[modKey] = nextEnabled;
+      const change = planGuildModuleChange(guild.modules, { [modKey]: nextEnabled });
+      if (change.missing.length || change.enabledDependents.length) {
+        return {
+          ok: false,
+          title: 'Module dependency',
+          message: change.missing.length
+            ? `Enable the required module first: ${change.missing.join(', ')}.`
+            : `Confirm disabling dependent modules in the dashboard: ${change.enabledDependents.join(', ')}.`,
+        };
+      }
+      guild.modules = change.modules;
       await ctx.db.saveGuild(guild);
       return {
         ok: true,
@@ -2186,4 +2203,4 @@ async function createModerationCase(
     data: { caseId, discordExecutionStatus },
   };
 }
-import { moduleForCommand } from '../../../../packages/shared/src/guild-modules.ts';
+import { moduleForCommand, planGuildModuleChange, type BuiltInCommandOption } from '../../../../packages/shared/src/guild-modules.ts';
