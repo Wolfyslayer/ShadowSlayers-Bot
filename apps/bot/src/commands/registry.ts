@@ -97,6 +97,7 @@ export interface CommandExecutionContext {
   actorUserId: string;
   actorUsername: string;
   actorRank: ClanRankName | null;
+  authorizeCapability?: (capability: PermissionCapability) => boolean;
   locale: string;
   channelName: string;
   args: Record<string, string | number | boolean>;
@@ -849,7 +850,10 @@ export async function executeSlashCommand(
       getStringArg(ctx.args, 'member', 'user_id').toLowerCase() === ctx.actorUserId.toLowerCase() ||
       getStringArg(ctx.args, 'member', 'user_id').toLowerCase() === ctx.actorUsername.toLowerCase());
 
-  if (!isSelfOnboarding && !hasCapability(ctx.actorRank, descriptor.requiredCapability)) {
+  const can = (capability: PermissionCapability) =>
+    (ctx.authorizeCapability?.(capability) ?? false) ||
+    (guild.modules.clan && hasCapability(ctx.actorRank, capability));
+  if (!isSelfOnboarding && !can(descriptor.requiredCapability)) {
     return {
       ok: false,
       title: 'Permission Denied',
@@ -860,7 +864,7 @@ export async function executeSlashCommand(
   if (
     (normalized === 'onboarding status' || normalized === 'onboarding active_player') &&
     !isSelfOnboarding &&
-    !hasCapability(ctx.actorRank, normalized === 'onboarding active_player' ? 'members.edit' : 'members.view')
+    !can(normalized === 'onboarding active_player' ? 'members.edit' : 'members.view')
   ) {
     return {
       ok: false,

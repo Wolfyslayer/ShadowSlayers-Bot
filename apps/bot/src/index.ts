@@ -1257,6 +1257,18 @@ export class ShadowSlayersBotClient {
           ? [...interaction.member.roles.cache.values()].map((r) => r.name)
           : [];
       const actorRank = resolveClanRankFromRoleNames(memberRoles);
+      const authorizeCapability = (capability: PermissionCapability) => {
+        // Moderation retains the existing actor and target hierarchy until its native check is wired.
+        if (capability === 'moderation.execute') return false;
+        const permissions = interaction.memberPermissions;
+        if (!liveGuild || !permissions) return false;
+        return hasDiscordDashboardCapability({
+          id: guildId,
+          name: liveGuild.name,
+          owner: liveGuild.ownerId === interaction.user.id,
+          permissions: permissions.bitfield.toString(),
+        }, capability);
+      };
 
       if (interaction.isButton()) {
         if (interaction.customId.startsWith('setup:') && liveGuild) {
@@ -1344,6 +1356,7 @@ export class ShadowSlayersBotClient {
           actorUserId: interaction.user.id,
           actorUsername: interaction.user.username,
           actorRank,
+          authorizeCapability,
           locale: interaction.locale.slice(0, 2) || 'en',
           channelName:
             interaction.channel && 'name' in interaction.channel && interaction.channel.name
@@ -1447,3 +1460,5 @@ export class ShadowSlayersBotClient {
   }
 }
 import { executeMemberRoleChanges } from './services/member-role-changes.ts';
+import { hasDiscordDashboardCapability } from '../../../packages/permissions/src/discord-guild-access.ts';
+import type { PermissionCapability } from '../../../packages/permissions/src/hierarchy.ts';

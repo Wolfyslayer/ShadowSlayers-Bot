@@ -648,6 +648,14 @@ test('Moderation execution rejects offline execution and distinguishes verified_
   });
   assert.equal(disabled.ok, false);
   assert.equal(disabled.title, 'Module Disabled');
+  const context = {
+    guildId: 'shadowslayers-primary', actorUserId: 'u-101', actorUsername: 'Test',
+    actorRank: '👑 Shadow King' as const, locale: 'en', channelName: 'general', args: {}, db,
+  };
+  assert.equal((await executeSlashCommand('config', context)).title, 'Permission Denied');
+  assert.equal((await executeSlashCommand('config', {
+    ...context, actorRank: null, authorizeCapability: (capability) => capability === 'settings.manage',
+  })).ok, true);
   await db.saveGuild(createInitialGuildSeed());
 
   const offlineCmd = await executeSlashCommand('timeout', {
