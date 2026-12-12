@@ -1,3 +1,4 @@
+import { verifyDashboardSession } from './packages/shared/src/dashboard-session.ts';
 import { automationLimit, automationRuleSchema } from './packages/shared/src/guild-automation.ts';
 import { portableTemplateSchema, templateLibraryLimit } from './packages/shared/src/template-library.ts';
 import { customCommandLimit, customCommandName, customCommandSchema, renderCustomCommand } from './packages/shared/src/custom-command.ts';
@@ -103,25 +104,7 @@ function signSessionToken(payload: AuthUserSession): string {
   return `${data}.${sig}`;
 }
 
-function verifySessionToken(token: string): AuthUserSession | null {
-  const parts = token.split('.');
-  if (parts.length !== 2) return null;
-  const [data, sig] = parts;
-  const expectedSig = crypto.createHmac('sha256', SESSION_KEY).update(data).digest('base64url');
-  const sigBuf = Buffer.from(sig);
-  const expBuf = Buffer.from(expectedSig);
-  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
-    return null;
-  }
-  try {
-    const parsed = JSON.parse(Buffer.from(data, 'base64url').toString('utf8')) as AuthUserSession;
-    if (parsed.provider !== 'discord_oauth' || !Array.isArray(parsed.authorizedGuildIds)) return null;
-    if (new Date(parsed.expiresAt).getTime() <= Date.now()) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
+const verifySessionToken = (token: string) => verifyDashboardSession(token, SESSION_KEY);
 
 function rateLimit(maxRequests: number, windowMs: number) {
   const limiter = new SlidingWindowRateLimiter(maxRequests, windowMs);
@@ -417,6 +400,7 @@ async function bootstrap() {
   const authRateLimit = rateLimit(30, 60_000);
   const oauthCallbackRateLimit = rateLimit(10, 60_000);
   const mutationRateLimit = rateLimit(60, 60_000);
+  const guildActorMutations = new SlidingWindowRateLimiter(40, 60_000);
 
   // Explicit origin-checked CORS (never wildcard * or overly broad domain suffixes)
   app.use((req, res, next) => {
@@ -460,6 +444,7 @@ async function bootstrap() {
         return;
       }
 
+      const mutating = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method);
       let activeDiscordAccess: DiscordOAuthGuildAccess | null = null;
       const targetGuildId = req.params.guildId || session.guildId || '';
       if (targetGuildId) {
@@ -467,8 +452,16 @@ async function bootstrap() {
           res.status(403).json({ error: 'This session is not authorized for the requested guild.' });
           return;
         }
+        if (mutating) {
+          const limit = guildActorMutations.consume(`${targetGuildId}:${session.userId}`);
+          if (!limit.allowed) {
+            res.setHeader('Retry-After', String(limit.retryAfterSeconds));
+            res.status(limit.reason === 'capacity' ? 503 : 429).json({ error: 'Guild mutation rate limit reached. Retry shortly.' });
+            return;
+          }
+        }
         try {
-          activeDiscordAccess = await fetchLiveDiscordGuildAccess(targetGuildId, session.userId);
+          activeDiscordAccess = await fetchLiveDiscordGuildAccess(targetGuildId, session.userId, mutating);
         } catch {
           res.status(503).json({ error: 'Could not verify current Discord guild permissions. Retry shortly.' });
           return;
@@ -867,13 +860,21 @@ async function bootstrap() {
       res.status(401).json({ error: 'Authentication required' });
       return;
     }
-    const guilds = await Promise.all(
-      user.authorizedGuildIds.map(async (guildId) => {
+    const guilds: { guildId: string; name: string }[] = [];
+    const ids = [...new Set(user.authorizedGuildIds)];
+    for (let offset = 0; offset < ids.length; offset += 5) {
+      const results = await Promise.allSettled(ids.slice(offset, offset + 5).map(async guildId => {
+        const access = await fetchLiveDiscordGuildAccess(guildId, user.userId);
+        if (!access || !qualifiesAsDiscordGuildManager(access)) return null;
         const guild = await db.getGuild(guildId);
-        return guild ? { guildId, name: guild.guildName } : null;
-      }),
-    );
-    res.json({ guilds: guilds.filter((guild) => guild !== null) });
+        return guild?.guildId === guildId ? { guildId, name: guild.guildName } : null;
+      }));
+      for (const result of results) {
+        if (result.status === 'fulfilled' && result.value) guilds.push(result.value);
+      }
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ guilds });
   });
 
   app.delete('/api/privacy/deletion/guild/:guildId/self', async (req, res) => {
@@ -2963,7 +2964,13 @@ async function bootstrap() {
     '/api/guild/:guildId/backup',
     rateLimit(10, 60_000),
     requireAuth('settings.manage'),
-    async (req, res) => {
+    async (req: AuthenticatedRequest, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      const access = await fetchLiveDiscordGuildAccess(req.params.guildId, req.sessionUser!.userId, true);
+      if (!access || !qualifiesAsDiscordGuildManager(access) || !hasDiscordDashboardCapability(access, 'settings.manage')) {
+        res.status(403).json({ error: 'Current Discord permissions do not authorize a guild export.' });
+        return;
+      }
       const backup = await createGuildBackupExport(req.params.guildId, (guildId) => db.getGuild(guildId));
       if (!backup) {
         res.status(404).json({ error: 'Guild not found' });

@@ -132,6 +132,7 @@ Status is based on repository inspection, not assumptions from UI labels. “Exi
 - **Acceptance:** templates can be reused across guilds without cross-guild data leakage.
 
 ### Phase 1.4 – Security, privacy, reliability and migration readiness
+- **Status:** protected mutations now verify current Discord access and enforce an actor-and-guild rate limit. Guild discovery rechecks each listed guild. Runtime recovery, readiness, backup rehearsal and container checks are pending.
 - [ ] Complete cross-guild authorization and data-isolation review.
 - [ ] Add rate limits, audit trails, retention controls and safe backup/restore.
 - [ ] Verify scheduler recovery, queue retries, idempotency and bot restart behavior.
