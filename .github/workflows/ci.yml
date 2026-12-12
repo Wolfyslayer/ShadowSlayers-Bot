@@ -67,3 +67,13 @@ jobs:
       - name: Verify API bundle syntax in its runtime image
         run: docker run --rm --network none shadowslayers-api:ci node --check dist-api/index.js
 
+
+      - name: Start runtime image and verify HTTP readiness without cloud credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          container="$(docker run --detach --network none --read-only --tmpfs /tmp:rw \
+            -e NODE_ENV=development -e PORT=8080 -e DATABASE_ADAPTER=local \
+            -e LOCAL_DB_PATH=/tmp/shadowslayers-ci.json shadowslayers-api:ci)"
+          trap 'docker logs "$container"; docker rm -f "$container" >/dev/null' EXIT
+          docker exec -i "$container" node --input-type=module - < scripts/check-api-runtime.mjs

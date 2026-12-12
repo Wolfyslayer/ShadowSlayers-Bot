@@ -100,7 +100,6 @@ interface ApiHealthResponse {
   ok: boolean;
   databaseAdapter: string;
   timestamp: string;
-  bot: GuildStateResponse['botStatus'];
 }
 
 interface GuildStateResponse {
@@ -237,7 +236,7 @@ export default function App() {
   const displayName = guildOptions.find((guild) => guild.guildId === guildId)?.name
     ?? data?.guild.guildName
     ?? (guildOptions.length === 0 ? t('Loading…') : guildOptions[0].name);
-  const botStatus = data?.botStatus ?? health?.bot ?? null;
+  const botStatus = data?.botStatus ?? null;
   const startedAtMs = botStatus?.startedAt ? Date.parse(botStatus.startedAt) : NaN;
   const uptimeMinutes = Number.isFinite(startedAtMs) && startedAtMs <= now
     ? Math.floor((now - startedAtMs) / 60_000)

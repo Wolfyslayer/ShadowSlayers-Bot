@@ -1,3 +1,5 @@
+import { loggingSettingsSchema, requiresRetentionConfirmation } from './packages/shared/src/logging-retention.ts';
+import { verifyDashboardSession } from './packages/shared/src/dashboard-session.ts';
 import { automationLimit, automationRuleSchema } from './packages/shared/src/guild-automation.ts';
 import { portableTemplateSchema, templateLibraryLimit } from './packages/shared/src/template-library.ts';
 import { customCommandLimit, customCommandName, customCommandSchema, renderCustomCommand } from './packages/shared/src/custom-command.ts';
@@ -103,25 +105,7 @@ function signSessionToken(payload: AuthUserSession): string {
   return `${data}.${sig}`;
 }
 
-function verifySessionToken(token: string): AuthUserSession | null {
-  const parts = token.split('.');
-  if (parts.length !== 2) return null;
-  const [data, sig] = parts;
-  const expectedSig = crypto.createHmac('sha256', SESSION_KEY).update(data).digest('base64url');
-  const sigBuf = Buffer.from(sig);
-  const expBuf = Buffer.from(expectedSig);
-  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
-    return null;
-  }
-  try {
-    const parsed = JSON.parse(Buffer.from(data, 'base64url').toString('utf8')) as AuthUserSession;
-    if (parsed.provider !== 'discord_oauth' || !Array.isArray(parsed.authorizedGuildIds)) return null;
-    if (new Date(parsed.expiresAt).getTime() <= Date.now()) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
+const verifySessionToken = (token: string) => verifyDashboardSession(token, SESSION_KEY);
 
 function rateLimit(maxRequests: number, windowMs: number) {
   const limiter = new SlidingWindowRateLimiter(maxRequests, windowMs);
@@ -273,10 +257,14 @@ async function bootstrap() {
     }
     return stored;
   };
-  const getPublicBotRuntimeStatus = async () => {
-    const { connected, mode, botTag, guildCount, lastError, startedAt, updatedAt } =
-      await getBotRuntimeStatus();
-    return { connected, mode, botTag, guildCount, lastError, startedAt, updatedAt };
+  const getScopedBotRuntimeStatus = async (guildId: string) => {
+    const { connected, mode, botTag, startedAt, updatedAt, guildIds } = await getBotRuntimeStatus();
+    const inGuild = guildIds.includes(guildId);
+    return {
+      connected: connected && inGuild, mode, botTag: inGuild ? botTag : null,
+      guildCount: inGuild ? 1 : 0, lastError: connected && inGuild ? null : 'Bot unavailable for this guild.',
+      startedAt: inGuild ? startedAt : null, updatedAt,
+    };
   };
   const dispatchBotCommand = async <T extends BotControlOperation>(
     guildId: string,
@@ -417,6 +405,7 @@ async function bootstrap() {
   const authRateLimit = rateLimit(30, 60_000);
   const oauthCallbackRateLimit = rateLimit(10, 60_000);
   const mutationRateLimit = rateLimit(60, 60_000);
+  const guildActorMutations = new SlidingWindowRateLimiter(40, 60_000);
 
   // Explicit origin-checked CORS (never wildcard * or overly broad domain suffixes)
   app.use((req, res, next) => {
@@ -460,6 +449,7 @@ async function bootstrap() {
         return;
       }
 
+      const mutating = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method);
       let activeDiscordAccess: DiscordOAuthGuildAccess | null = null;
       const targetGuildId = req.params.guildId || session.guildId || '';
       if (targetGuildId) {
@@ -467,8 +457,16 @@ async function bootstrap() {
           res.status(403).json({ error: 'This session is not authorized for the requested guild.' });
           return;
         }
+        if (mutating) {
+          const limit = guildActorMutations.consume(`${targetGuildId}:${session.userId}`);
+          if (!limit.allowed) {
+            res.setHeader('Retry-After', String(limit.retryAfterSeconds));
+            res.status(limit.reason === 'capacity' ? 503 : 429).json({ error: 'Guild mutation rate limit reached. Retry shortly.' });
+            return;
+          }
+        }
         try {
-          activeDiscordAccess = await fetchLiveDiscordGuildAccess(targetGuildId, session.userId);
+          activeDiscordAccess = await fetchLiveDiscordGuildAccess(targetGuildId, session.userId, mutating || /\/backup\/?$/.test(req.path));
         } catch {
           res.status(503).json({ error: 'Could not verify current Discord guild permissions. Retry shortly.' });
           return;
@@ -541,16 +539,31 @@ async function bootstrap() {
     });
   }
 
-  // Health endpoint
+  app.get('/api/live', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true });
+  });
+
+  // One metadata read is sufficient to check that the database is reachable.
+  let previousReadiness: boolean | undefined;
   app.get('/api/health', async (_req, res) => {
-    const guildIds = await db.listGuildIds();
-    res.json({
-      ok: true,
-      service: 'ShadowSlayers Discord Bot',
-      databaseAdapter: db.driverName,
-      bot: await getPublicBotRuntimeStatus(),
-      guildCount: guildIds.length,
-      timestamp: new Date().toISOString(),
+    res.setHeader('Cache-Control', 'no-store');
+    let ready = false;
+    try {
+      await db.getAdminAuth();
+      ready = true;
+    } catch {
+      // Return a bounded status instead of exposing driver errors.
+    }
+    if (previousReadiness !== ready) {
+      console.info(JSON.stringify({
+        severity: ready ? 'INFO' : 'ERROR', event: 'api_readiness_changed',
+        ready, databaseAdapter: db.driverName,
+      }));
+      previousReadiness = ready;
+    }
+    res.status(ready ? 200 : 503).json({
+      ok: ready, databaseAdapter: db.driverName, timestamp: new Date().toISOString(),
     });
   });
 
@@ -867,13 +880,21 @@ async function bootstrap() {
       res.status(401).json({ error: 'Authentication required' });
       return;
     }
-    const guilds = await Promise.all(
-      user.authorizedGuildIds.map(async (guildId) => {
+    const guilds: { guildId: string; name: string }[] = [];
+    const ids = [...new Set(user.authorizedGuildIds)];
+    for (let offset = 0; offset < ids.length; offset += 5) {
+      const results = await Promise.allSettled(ids.slice(offset, offset + 5).map(async guildId => {
+        const access = await fetchLiveDiscordGuildAccess(guildId, user.userId);
+        if (!access || !qualifiesAsDiscordGuildManager(access)) return null;
         const guild = await db.getGuild(guildId);
-        return guild ? { guildId, name: guild.guildName } : null;
-      }),
-    );
-    res.json({ guilds: guilds.filter((guild) => guild !== null) });
+        return guild?.guildId === guildId ? { guildId, name: guild.guildName } : null;
+      }));
+      for (const result of results) {
+        if (result.status === 'fulfilled' && result.value) guilds.push(result.value);
+      }
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ guilds });
   });
 
   app.delete('/api/privacy/deletion/guild/:guildId/self', async (req, res) => {
@@ -931,7 +952,7 @@ async function bootstrap() {
       canManageRolePolicy: (await fetchLiveDiscordGuildAccess(guild.guildId, req.sessionUser!.userId))?.owner === true,
       commands: commandsForModules(guild.modules, guild.disabledCommandRoots),
       commandCatalogue: builtInCommandCatalogue,
-      botStatus: await getPublicBotRuntimeStatus(),
+      botStatus: await getScopedBotRuntimeStatus(guild.guildId),
     });
   });
 
@@ -2031,13 +2052,20 @@ async function bootstrap() {
       res.status(404).json({ error: 'Guild not found' });
       return;
     }
-    if (typeof req.body?.enabled === 'boolean') guild.logging.enabled = req.body.enabled;
-    if (typeof req.body?.retentionDays === 'number' && req.body.retentionDays >= 7 && req.body.retentionDays <= 365) {
-      guild.logging.retentionDays = req.body.retentionDays;
+    const parsed = loggingSettingsSchema.safeParse(req.body);
+    if (!parsed.success || Object.keys(parsed.data.channels ?? {}).some(key => !Object.hasOwn(guild.logging.channels, key))) {
+      res.status(400).json({ error: 'Invalid logging settings.' });
+      return;
     }
-    if (req.body?.channels && typeof req.body.channels === 'object') {
-      guild.logging.channels = { ...guild.logging.channels, ...req.body.channels };
+    const { enabled, retentionDays, channels } = parsed.data;
+    const previousRetentionDays = guild.logging.retentionDays;
+    if (requiresRetentionConfirmation(previousRetentionDays, parsed.data)) {
+      res.status(409).json({ error: 'Confirm shortening the current log retention period after exporting a backup.' });
+      return;
     }
+    if (enabled !== undefined) guild.logging.enabled = enabled;
+    if (retentionDays !== undefined) guild.logging.retentionDays = retentionDays;
+    if (channels) guild.logging.channels = { ...guild.logging.channels, ...channels };
     await db.saveGuild(guild);
     await recordDashboardAudit(
       guild.guildId,
@@ -2046,6 +2074,7 @@ async function bootstrap() {
       guild.guildId,
       'Logging Config',
       `Updated log retention (${guild.logging.retentionDays} days) and channel routing.`,
+      { previousRetentionDays, retentionDays: guild.logging.retentionDays },
     );
     res.json({ logging: guild.logging });
   });
@@ -2963,18 +2992,21 @@ async function bootstrap() {
     '/api/guild/:guildId/backup',
     rateLimit(10, 60_000),
     requireAuth('settings.manage'),
-    async (req, res) => {
+    async (req: AuthenticatedRequest, res) => {
+      res.setHeader('Cache-Control', 'no-store');
       const backup = await createGuildBackupExport(req.params.guildId, (guildId) => db.getGuild(guildId));
       if (!backup) {
         res.status(404).json({ error: 'Guild not found' });
         return;
       }
+      await recordDashboardAudit(req.params.guildId, req.sessionUser!, 'config_change',
+        req.params.guildId, 'Guild backup', 'Exported a guild backup.');
       res.json(backup);
     },
   );
 
   const server = app.listen(env.port, '0.0.0.0', () => {
-    console.log(`[ShadowSlayers] Trusted API listening on http://0.0.0.0:${env.port} (adapter=${db.driverName})`);
+    console.info(JSON.stringify({ severity: 'INFO', event: 'api_listening', port: env.port, databaseAdapter: db.driverName }));
   });
 
   let shuttingDown = false;

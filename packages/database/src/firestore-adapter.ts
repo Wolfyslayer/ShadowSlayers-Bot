@@ -1,3 +1,4 @@
+import { interruptedWorkGraceMs, isRunnableScheduledTask, type TaskVersion } from '../../shared/src/scheduled-recovery.ts';
 import { insertAutomationRun, type AutomationRun } from '../../shared/src/guild-automation.ts';
 import { applicationDefault, cert, deleteApp, getApps, initializeApp, type App } from 'firebase-admin/app';
 import { getFirestore, type Firestore } from 'firebase-admin/firestore';
@@ -38,13 +39,13 @@ export interface FirestoreDocRefLike {
 export interface FirestoreCollectionRefLike {
   doc(id: string): FirestoreDocRefLike;
   get(): Promise<FirestoreQuerySnapshotLike>;
-  where(field: string, opStr: '==' | '<=' | '<' | '>=' | '>', value: unknown): FirestoreQueryLike;
+  where(field: string, opStr: '==' | '<=' | '<' | '>=' | '>' | 'in', value: unknown): FirestoreQueryLike;
   orderBy(field: string, direction?: 'asc' | 'desc'): FirestoreQueryLike;
   limit(n: number): FirestoreQueryLike;
 }
 
 export interface FirestoreQueryLike {
-  where(field: string, opStr: '==' | '<=' | '<' | '>=' | '>', value: unknown): FirestoreQueryLike;
+  where(field: string, opStr: '==' | '<=' | '<' | '>=' | '>' | 'in', value: unknown): FirestoreQueryLike;
   orderBy(field: string, direction?: 'asc' | 'desc'): FirestoreQueryLike;
   limit(n: number): FirestoreQueryLike;
   get(): Promise<FirestoreQuerySnapshotLike>;
@@ -510,20 +511,8 @@ export class FirestoreDatabaseAdapter implements DatabaseAdapter {
           }));
           const existingTaskSnaps = await Promise.all(taskRefs.map((entry) => tx.get(entry.ref)));
 
-          const reconciledTasks: ScheduledTask[] = taskRefs.map((entry, idx) => {
-            const liveSnap = existingTaskSnaps[idx];
-            if (liveSnap.exists) {
-              const liveTask = liveSnap.data() as unknown as ScheduledTask;
-              // Never regress a completed or running task back to pending from an older snapshot
-              if (
-                (liveTask.status === 'completed' && entry.task.status !== 'completed') ||
-                (liveTask.status === 'running' && entry.task.status === 'pending')
-              ) {
-                return liveTask;
-              }
-            }
-            return entry.task;
-          });
+          const reconciledTasks = taskRefs.map((entry, idx) =>
+            (existingTaskSnaps[idx].data() as unknown as ScheduledTask | undefined) ?? entry.task);
 
           const guildToPersist: GuildState = {
             ...guild,
@@ -730,7 +719,7 @@ export class FirestoreDatabaseAdapter implements DatabaseAdapter {
     });
   }
 
-  async getPendingTasks(nowIso: string): Promise<ScheduledTask[]> {
+  async getPendingTasks(nowIso: string, includeInterrupted = false): Promise<ScheduledTask[]> {
     const db = this.getClient();
     const nowMs = new Date(nowIso).getTime();
 
@@ -742,12 +731,12 @@ export class FirestoreDatabaseAdapter implements DatabaseAdapter {
           .collection('guilds')
           .doc(guildDoc.id)
           .collection('scheduledTasks')
-          .where('status', '==', 'pending')
+          .where('status', 'in', includeInterrupted ? ['pending', 'running'] : ['pending'])
           .get();
 
         for (const taskDoc of pendingSnap.docs) {
           const task = taskDoc.data() as unknown as ScheduledTask;
-          if (task && task.status === 'pending' && new Date(task.runAt).getTime() <= nowMs) {
+          if (task && isRunnableScheduledTask(task, nowMs, includeInterrupted)) {
             due.push(structuredClone({ ...task, guildId: guildDoc.id }));
           }
         }
@@ -756,17 +745,17 @@ export class FirestoreDatabaseAdapter implements DatabaseAdapter {
     });
   }
 
-  async updateTaskStatus(guildId: string, taskId: string, patch: Partial<ScheduledTask>): Promise<void> {
+  async updateTaskStatus(guildId: string, taskId: string, patch: Partial<ScheduledTask>, expected?: TaskVersion): Promise<boolean> {
     const safeGuildId = assertSafeDocId(guildId, 'guildId');
     const safeTaskId = assertSafeDocId(taskId, 'taskId');
     const db = this.getClient();
 
-    await this.withGuildLock(safeGuildId, async () => {
-      await this.withRetry(`updateTaskStatus:${safeGuildId}/${safeTaskId}`, async () => {
+    return this.withGuildLock(safeGuildId, async () => {
+      return this.withRetry(`updateTaskStatus:${safeGuildId}/${safeTaskId}`, async () => {
         const guildRef = db.collection('guilds').doc(safeGuildId);
         const taskRef = guildRef.collection('scheduledTasks').doc(safeTaskId);
 
-        await db.runTransaction(async (tx) => {
+        return db.runTransaction(async (tx) => {
           const [guildSnap, taskSnap] = await Promise.all([tx.get(guildRef), tx.get(taskRef)]);
           if (!guildSnap.exists) {
             throw new Error(`[Firestore] Cannot update scheduled task: guild "${safeGuildId}" does not exist.`);
@@ -781,10 +770,8 @@ export class FirestoreDatabaseAdapter implements DatabaseAdapter {
           if (!currentTask) {
             throw new Error(`[Firestore] Cannot update scheduled task "${safeTaskId}": task does not exist.`);
           }
-          // Prevent downgrading an already completed task
-          if (currentTask.status === 'completed' && patch.status && patch.status !== 'completed') {
-            return;
-          }
+          if (expected && (expected.status !== currentTask.status || expected.attempts !== currentTask.attempts)) return false;
+          if (currentTask.status === 'completed' && patch.status && patch.status !== 'completed') return false;
 
           const updatedTask: ScheduledTask = {
             ...currentTask,
@@ -806,6 +793,7 @@ export class FirestoreDatabaseAdapter implements DatabaseAdapter {
               updatedAt: new Date().toISOString(),
             }) as Record<string, unknown>,
           );
+          return true;
         });
       });
     });
@@ -833,6 +821,25 @@ export class FirestoreDatabaseAdapter implements DatabaseAdapter {
       const command = snap.data() as unknown as BotControlCommand;
       return command.guildId === guildId ? structuredClone(command) : null;
     });
+  }
+
+  async reconcileExpiredBotCommands(nowIso: string): Promise<number> {
+    const now = Date.parse(nowIso);
+    if (!Number.isFinite(now)) throw new Error('Invalid bot recovery timestamp.');
+    const db = this.getClient();
+    const commands = db.collection('bot_control_commands');
+    const due = await this.withRetry('listInterruptedBotCommands', () => commands.where('status', '==', 'processing').limit(50).get());
+    let resolved = 0;
+    for (const candidate of due.docs) {
+      const current = candidate.data() as unknown as BotControlCommand;
+      const deadline = Math.max(Date.parse(current.expiresAt), Date.parse(current.claimedAt ?? current.createdAt));
+      if (Number.isFinite(deadline) && deadline + interruptedWorkGraceMs > now) continue;
+      if (await this.transitionBotCommand('recoverBotCommand', current.guildId, candidate.id, current.workerId ?? null, 'processing', {
+        status: 'failed', completedAt: nowIso,
+        error: 'Bot processing was interrupted. The Discord outcome is unknown. Verify it before retrying.',
+      })) resolved++;
+    }
+    return resolved;
   }
 
   async claimNextBotCommand(

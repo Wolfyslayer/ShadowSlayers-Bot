@@ -131,6 +131,7 @@ const sv: Record<string, string> = {
   'Unable to load automation rules': 'Det gick inte att läsa in automationsreglerna',
   'Unable to save automation rule': 'Det gick inte att spara automationsregeln',
   'Choose text channels from this server.': 'Välj textkanaler från den här servern.',
+  'Confirm shorter retention after exporting a backup. Older logs will be removed.': 'Bekräfta kortare lagringstid efter att du exporterat en säkerhetskopia. Äldre loggar kommer att tas bort.',
   'Server template': 'Servermall',
   'Name': 'Namn',
   'Text channel': 'Textkanal',
