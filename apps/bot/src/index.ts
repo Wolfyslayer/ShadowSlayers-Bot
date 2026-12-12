@@ -111,6 +111,8 @@ export class ShadowSlayersBotClient {
   private readonly automod = new RuleBasedAutoModEngine();
   private readonly db: DatabaseAdapter;
   private lastRegisteredCommandHash: string | null = null;
+  private readonly guildCommandHashes = new Map<string, string>();
+  private commandRefreshTimer: NodeJS.Timeout | null = null;
   private readonly guildCommandRegistrationInFlight = new Map<string, Promise<void>>();
   private readonly memberSyncQueue = new GuildMemberSyncQueue();
   private controlPollTimer: NodeJS.Timeout | null = null;
@@ -1012,10 +1014,13 @@ export class ShadowSlayersBotClient {
     const registration = (async () => {
       const guild = await this.db.getGuild(guildId);
       const payload = buildDiscordSlashCommandsJson(commandsForModules(guild?.modules ?? createDisabledModules()));
+      const hash = crypto.createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+      if (this.guildCommandHashes.get(guildId) === hash) return;
       const rest = new REST().setToken(botToken);
       await rest.put(Routes.applicationGuildCommands(clientId, guildId), {
         body: payload,
       });
+      this.guildCommandHashes.set(guildId, hash);
       this.status.commandsScope = 'guild';
       this.status.commandsRegisteredCount = payload.length;
       console.log(`[ShadowSlayers] Registered slash commands for newly joined guild ${guildId}.`);
@@ -1043,27 +1048,24 @@ export class ShadowSlayersBotClient {
     const hash = crypto.createHash('sha256')
       .update(JSON.stringify({ payload, guildIds: useGlobal ? [] : guildIds, useGlobal }))
       .digest('hex');
-    if (useGlobal && this.lastRegisteredCommandHash === hash) {
-      return;
-    }
-
     const rest = new REST().setToken(botToken);
 
-    if (useGlobal) {
+    if (useGlobal && this.lastRegisteredCommandHash !== hash) {
       await rest.put(Routes.applicationCommands(clientId), { body: payload });
       this.status.commandsScope = 'global';
-    } else {
-      for (const guildId of guildIds) {
-        await this.registerSlashCommandsForGuild(botToken, clientId, guildId);
-      }
-      this.status.commandsScope = 'guild';
+      this.lastRegisteredCommandHash = hash;
+      this.status.commandsRegisteredCount = payload.length;
     }
 
-    this.lastRegisteredCommandHash = hash;
-    if (useGlobal) this.status.commandsRegisteredCount = payload.length;
+    for (const guildId of guildIds) {
+      await this.registerSlashCommandsForGuild(botToken, clientId, guildId);
+    }
   }
 
   async stop(): Promise<void> {
+    if (this.commandRefreshTimer) clearInterval(this.commandRefreshTimer);
+    this.commandRefreshTimer = null;
+    this.guildCommandHashes.clear();
     if (this.controlPollTimer) clearInterval(this.controlPollTimer);
     if (this.statusTimer) clearInterval(this.statusTimer);
     this.controlPollTimer = null;
@@ -1123,6 +1125,15 @@ export class ShadowSlayersBotClient {
           this.status.guildCount = readyClient.guilds.cache.size;
           await this.persistRuntimeStatus();
           this.startBotControlPolling();
+          let refreshing = false;
+          this.commandRefreshTimer = setInterval(() => {
+            if (refreshing) return;
+            refreshing = true;
+            void this.registerSlashCommands(botToken, clientId, commandScope)
+              .catch((error) => console.error('[ShadowSlayers] Command refresh failed:', error))
+              .finally(() => { refreshing = false; });
+          }, 120_000);
+          this.commandRefreshTimer.unref();
           resolve();
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
@@ -1152,9 +1163,7 @@ export class ShadowSlayersBotClient {
         // Global commands are already available in every guild. In auto/guild mode,
         // register directly for this guild instead of depending on the full cache
         // being refreshed and re-hashing every guild on the client.
-        if (commandScope !== 'global') {
-          await this.registerSlashCommandsForGuild(botToken, clientId, guild.id);
-        }
+        await this.registerSlashCommandsForGuild(botToken, clientId, guild.id);
 
         this.status.guildCount = this.client?.guilds.cache.size ?? 0;
         this.status.lastError = null;
@@ -1168,7 +1177,8 @@ export class ShadowSlayersBotClient {
       });
     });
 
-    this.client.on(Events.GuildDelete, () => {
+    this.client.on(Events.GuildDelete, (guild) => {
+      this.guildCommandHashes.delete(guild.id);
       this.status.guildCount = this.client?.guilds.cache.size ?? 0;
       void this.persistRuntimeStatus().catch((err) => {
         console.error('[ShadowSlayers] Could not publish updated bot guild list:', err);
