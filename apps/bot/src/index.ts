@@ -1,3 +1,4 @@
+import { runGuildAutomations } from './services/guild-automation.ts';
 import { executeCustomCommand, publishedCustomCommandDefinitions } from './services/custom-commands.ts';
 import { templateChannelAssignments, templateChannelModules } from '../../../packages/shared/src/server-template.ts';
 import { applyServerTemplate, previewServerTemplate, readTemplateInventory } from './services/server-template.ts';
@@ -1297,7 +1298,17 @@ export class ShadowSlayersBotClient {
         console.error(`[ShadowSlayers] Member synchronization failed for guild ${member.guild.id}:`, err);
       });
     };
-    this.client.on(Events.GuildMemberAdd, (member) => refreshMember(member));
+    this.client.on(Events.GuildMemberAdd, (member) => {
+      refreshMember(member);
+      if (member.user.bot || member.joinedTimestamp === null) return;
+      const joinedAt = member.joinedTimestamp;
+      void this.db.getGuild(member.guild.id).then(guild => {
+        if (!guild) return;
+        return runGuildAutomations(this.db, member.guild, guild, {
+          type: 'member_join', source: 'human', key: `${member.id}:${joinedAt}`, occurredAt: joinedAt,
+        });
+      }).catch(() => console.error('[ShadowSlayers] Member join automation could not be completed.'));
+    });
     this.client.on(Events.GuildMemberUpdate, (_oldMember, newMember) => {
       refreshMember(newMember);
     });
@@ -1608,6 +1619,13 @@ export class ShadowSlayersBotClient {
           createdAt: new Date().toISOString(),
         });
         return;
+      }
+
+      if (!message.webhookId && guild.automationRules?.length) {
+        await runGuildAutomations(this.db, message.guild, guild, {
+          type: 'message_equals', source: 'human', key: message.id, occurredAt: message.createdTimestamp,
+          channelId: message.channelId, text: message.content,
+        }).catch(() => console.error('[ShadowSlayers] Message automation could not be completed.'));
       }
 
       // Deterministic custom responses (zero AI)

@@ -1,3 +1,4 @@
+import { insertAutomationRun, type AutomationRun } from '../../shared/src/guild-automation.ts';
 import { applicationDefault, cert, deleteApp, getApps, initializeApp, type App } from 'firebase-admin/app';
 import { getFirestore, type Firestore } from 'firebase-admin/firestore';
 import type { FirebaseAdminConfig } from '../../config/src/env.ts';
@@ -418,6 +419,44 @@ export class FirestoreDatabaseAdapter implements DatabaseAdapter {
       tx.set(state, { nonces: { ...current, [nonce]: expiresAt } });
       return true;
     }));
+  }
+
+  private automationDocuments(guildId: string) {
+    const guild = this.getClient().collection('guilds').doc(assertSafeDocId(guildId, 'guildId'));
+    return { guild, history: guild.collection('automation').doc('history') };
+  }
+
+  async reserveAutomationRun(guildId: string, ruleId: string, revision: string, id: string, now = Date.now()): Promise<boolean> {
+    const { guild, history } = this.automationDocuments(guildId);
+    return this.withRetry('reserveAutomationRun', () => this.getClient().runTransaction(async tx => {
+      const [guildSnap, historySnap] = await Promise.all([tx.get(guild), tx.get(history)]);
+      const state = guildSnap.data() as unknown as GuildState | undefined;
+      const rule = state?.automationRules?.find(item => item.id === ruleId);
+      if (!state?.modules.community || !rule?.enabled || rule.revision !== revision) return false;
+      const runs = historySnap.data()?.runs as AutomationRun[] | undefined;
+      const next = insertAutomationRun(runs ?? [], { id, ruleId, ruleName: rule.name, startedAt: now, status: 'started' });
+      if (!next) return false;
+      tx.set(history, { runs: next });
+      return true;
+    }));
+  }
+
+  async finishAutomationRun(guildId: string, id: string, status: 'sent' | 'failed'): Promise<void> {
+    const { history } = this.automationDocuments(guildId);
+    await this.withRetry('finishAutomationRun', () => this.getClient().runTransaction(async tx => {
+      const snapshot = await tx.get(history);
+      const runs = snapshot.data()?.runs as AutomationRun[] | undefined;
+      if (!runs?.some(run => run.id === id && run.status === 'started')) return;
+      tx.set(history, { runs: runs.map(run => run.id === id && run.status === 'started' ? { ...run, status } : run) });
+    }));
+  }
+
+  async getAutomationRuns(guildId: string): Promise<AutomationRun[]> {
+    const { history } = this.automationDocuments(guildId);
+    return this.withRetry('getAutomationRuns', async () => {
+      const snap = await history.get();
+      return (snap.data()?.runs as AutomationRun[] | undefined) ?? [];
+    });
   }
 
   async claimTemplateApplication(guildId: string, commandId: string, revision: string, now = Date.now()): Promise<boolean> {

@@ -124,7 +124,7 @@ Status is based on repository inspection, not assumptions from UI labels. “Exi
 - **Acceptance:** custom commands are guild-scoped, validated, auditable and cannot execute arbitrary code.
 
 ### Phase 1.3 – Template library and reusable automation
-- **Status:** portable library format and opt-in starter structures are implemented. The guild-scoped dashboard library can save, duplicate, import and export templates, and load starters into the editor. Automation is pending.
+- **Status:** portable library format and opt-in starter structures are implemented. The guild-scoped dashboard library can save, duplicate, import and export templates, and load starters into the editor. Automation rules support human member join and exact messages, with one allowlisted message action. Bot execution claims are guild-scoped, deduplicated and rate-limited with bounded execution history. Dashboard rule controls and verification are pending.
 - [x] Save, duplicate, import and export user-created templates.
 - [x] Offer optional starter templates (Gaming, Community, Clan/Guild, Support); never auto-apply them.
 - [ ] Add safe automation builder for supported triggers/actions with execution history and loop protection.
