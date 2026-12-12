@@ -10,6 +10,39 @@ const moduleSchema = z.strictObject({
 
 export const guildModulePatchSchema = moduleSchema.partial();
 
+type ModuleId = keyof GuildModulesConfig;
+interface ModuleManifest {
+  navigation: readonly string[];
+  commandCategories: readonly string[];
+  dependencies: readonly ModuleId[];
+}
+
+export const GUILD_MODULES: Readonly<Record<ModuleId, ModuleManifest>> = {
+  discovery: { navigation: ['discovery', 'channels'], commandCategories: [], dependencies: [] },
+  multilingual: { navigation: ['languages'], commandCategories: [], dependencies: [] },
+  onboarding: { navigation: [], commandCategories: [], dependencies: [] },
+  roles: { navigation: ['roles'], commandCategories: ['Roles'], dependencies: [] },
+  moderation: { navigation: ['moderation'], commandCategories: ['Moderation'], dependencies: [] },
+  automod: { navigation: ['automod'], commandCategories: ['AutoMod'], dependencies: [] },
+  logging: { navigation: ['logging'], commandCategories: [], dependencies: [] },
+  progression: { navigation: ['statistics'], commandCategories: [], dependencies: [] },
+  recruitment: { navigation: ['recruitment'], commandCategories: ['Recruitment'], dependencies: [] },
+  tickets: { navigation: ['tickets', 'support'], commandCategories: ['Support'], dependencies: [] },
+  community: { navigation: ['community'], commandCategories: ['Community'], dependencies: [] },
+  clan: { navigation: ['clan'], commandCategories: ['Clan'], dependencies: [] },
+  scheduler: { navigation: [], commandCategories: [], dependencies: [] },
+};
+
+const moduleEntries = Object.entries(GUILD_MODULES) as [ModuleId, ModuleManifest][];
+
+export function moduleForNavigation(tab: string): ModuleId | undefined {
+  return moduleEntries.find(([, manifest]) => manifest.navigation.includes(tab))?.[0];
+}
+
+export function moduleForCommandCategory(category: string): ModuleId | undefined {
+  return moduleEntries.find(([, manifest]) => manifest.commandCategories.includes(category))?.[0];
+}
+
 export function createDisabledModules(): GuildModulesConfig {
   return {
     discovery: false, multilingual: false, onboarding: false, roles: false,

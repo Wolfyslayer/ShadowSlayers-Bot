@@ -43,6 +43,7 @@ import type { CompletenessReport } from '../packages/localization/src/engine';
 import { AuthGate } from './components/AuthGate';
 import { PrivacyDeletionView } from './components/PrivacyDeletionView';
 import { apiRequest } from './lib/api';
+import { moduleForNavigation } from '../packages/shared/src/guild-modules';
 import { useLocale } from './lib/LocaleProvider';
 import type { CommandDesc } from './components/views/CommandsView';
 import { StatusPill } from './components/ui/DashboardPrimitives';
@@ -86,13 +87,6 @@ const GUILD_TOOLS_NAV = [
   { id: 'clan', label: 'Clan', icon: Swords },
   { id: 'commands', label: 'Commands', icon: Terminal },
 ];
-
-const TAB_MODULE: Partial<Record<string, keyof GuildModulesConfig>> = {
-  discovery: 'discovery', channels: 'discovery', roles: 'roles',
-  tickets: 'tickets', support: 'tickets', moderation: 'moderation', automod: 'automod',
-  statistics: 'progression', logging: 'logging', languages: 'multilingual',
-  recruitment: 'recruitment', community: 'community', clan: 'clan',
-};
 
 type ConnectionState = 'checking' | 'online' | 'offline';
 
@@ -224,7 +218,7 @@ export default function App() {
   }
 
   const isTabEnabled = (tab: string) => {
-    const module = TAB_MODULE[tab];
+    const module = moduleForNavigation(tab);
     return !module || data?.guild.modules[module] === true;
   };
   const primaryNav = PRIMARY_NAV.filter((item) => isTabEnabled(item.id));

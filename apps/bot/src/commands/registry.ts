@@ -797,16 +797,7 @@ export function commandModule(command: Pick<CommandDescriptor, 'name' | 'categor
   if (root === 'setup' || root === 'permissions') return 'discovery';
   if (root === 'rules' || root === 'onboarding') return 'onboarding';
   if (root === 'custom-response') return 'community';
-  switch (command.category) {
-    case 'Roles': return 'roles';
-    case 'AutoMod': return 'automod';
-    case 'Moderation': return 'moderation';
-    case 'Community': return 'community';
-    case 'Recruitment': return 'recruitment';
-    case 'Support': return 'tickets';
-    case 'Clan': return 'clan';
-    default: return undefined;
-  }
+  return moduleForCommandCategory(command.category);
 }
 
 export function commandsForModules(modules: GuildState['modules']): CommandDescriptor[] {
@@ -2168,3 +2159,4 @@ async function createModerationCase(
     data: { caseId, discordExecutionStatus },
   };
 }
+import { moduleForCommandCategory } from '../../../../packages/shared/src/guild-modules.ts';
