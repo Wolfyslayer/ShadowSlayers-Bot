@@ -124,11 +124,11 @@ Status is based on repository inspection, not assumptions from UI labels. “Exi
 - **Acceptance:** custom commands are guild-scoped, validated, auditable and cannot execute arbitrary code.
 
 ### Phase 1.3 – Template library and reusable automation
-- **Status:** portable library format and opt-in starter structures are implemented. Guild storage, library controls and automation are pending.
-- [ ] Save, duplicate, import and export user-created templates.
-- [ ] Offer optional starter templates (Gaming, Community, Clan/Guild, Support); never auto-apply them.
+- **Status:** portable library format and opt-in starter structures are implemented. The guild-scoped dashboard library can save, duplicate, import and export templates, and load starters into the editor. Automation is pending.
+- [x] Save, duplicate, import and export user-created templates.
+- [x] Offer optional starter templates (Gaming, Community, Clan/Guild, Support); never auto-apply them.
 - [ ] Add safe automation builder for supported triggers/actions with execution history and loop protection.
-- [ ] Ensure templates contain configuration only, never another guild's live user data or secrets.
+- [x] Ensure templates contain configuration only, never another guild's live user data or secrets.
 - **Acceptance:** templates can be reused across guilds without cross-guild data leakage.
 
 ### Phase 1.4 – Security, privacy, reliability and migration readiness

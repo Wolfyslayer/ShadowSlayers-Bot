@@ -1,3 +1,4 @@
+import { portableTemplateSchema, templateLibraryLimit } from './packages/shared/src/template-library.ts';
 import { customCommandLimit, customCommandName, customCommandSchema, renderCustomCommand } from './packages/shared/src/custom-command.ts';
 import { issueCommandPreview, verifyCommandPreview } from './packages/shared/src/custom-command-publication.ts';
 import crypto from 'crypto';
@@ -2562,6 +2563,44 @@ async function bootstrap() {
   });
 
   // Settings & Modules
+  app.get('/api/guild/:guildId/template-library', requireAuth('settings.manage'), async (req, res) => {
+    const guild = await db.getGuild(req.params.guildId);
+    if (!guild) {
+      res.status(404).json({ error: 'Guild not found' });
+      return;
+    }
+    res.json({ templates: guild.templateLibrary ?? [] });
+  });
+
+  app.post('/api/guild/:guildId/template-library', requireAuth('settings.manage'), async (req: AuthenticatedRequest, res) => {
+    const parsed = portableTemplateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid portable template.', issues: parsed.error.issues });
+      return;
+    }
+    const guild = await db.getGuild(req.params.guildId);
+    if (!guild) {
+      res.status(404).json({ error: 'Guild not found' });
+      return;
+    }
+    const templates = guild.templateLibrary ?? [];
+    if (templates.length >= templateLibraryLimit) {
+      res.status(409).json({ error: 'The template library is full.' });
+      return;
+    }
+    const entry = { ...parsed.data, id: crypto.randomUUID() };
+    guild.templateLibrary = [...templates, entry];
+    try {
+      await db.saveGuild(guild);
+    } catch (error) {
+      if (!(error instanceof GuildWriteConflict)) throw error;
+      res.status(409).json({ error: 'The guild changed. Reload the library before saving.' });
+      return;
+    }
+    await recordDashboardAudit(guild.guildId, req.sessionUser!, 'config_change', entry.id, entry.name, 'Saved a portable server template.');
+    res.status(201).json({ entry });
+  });
+
   app.get('/api/guild/:guildId/server-template', requireAuth('settings.manage'), async (req, res) => {
     const guild = await db.getGuild(req.params.guildId);
     if (!guild) {

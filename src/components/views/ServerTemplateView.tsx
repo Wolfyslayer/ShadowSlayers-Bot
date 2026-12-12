@@ -1,3 +1,4 @@
+import { TemplateLibrary } from './TemplateLibrary';
 import type { GuildModulesConfig } from '../../../packages/shared/src/types';
 import { useEffect, useState } from 'react';
 import { serverTemplateSchema, templateChannelModules, templateChannelOverwrites, templatePermission, type TemplateChannelPurpose, type ServerTemplate, type ServerTemplateDraft, type ServerTemplatePreview, type ServerTemplateResult } from '../../../packages/shared/src/server-template';
@@ -146,6 +147,14 @@ export function ServerTemplateView({ guildId, token, modules }: { guildId: strin
   return (
     <section className="app-panel space-y-4 p-4">
       <h2 className="text-xl font-semibold">{t('Server template')}</h2>
+      <TemplateLibrary guildId={guildId} token={token} template={template} disabled={!loaded || saving}
+        onLoad={next => {
+          if (!window.confirm(t('Replace the editor contents with this template?'))) return;
+          setTemplate(next);
+          setPreview(null);
+          setResult(null);
+          setNotice(t('Template loaded into the editor. Save the draft to keep it.'));
+        }} />
       <fieldset disabled={!loaded || saving} className="space-y-4">
         <h3 className="font-semibold">{t('Template roles')}</h3>
         <button type="button" className="ss-button-secondary" disabled={roles.length >= 50}
