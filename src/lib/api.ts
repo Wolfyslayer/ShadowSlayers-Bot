@@ -1,5 +1,5 @@
 function getApiBase(): string {
-  const configured = (import.meta.env.VITE_API_BASE_URL || '').trim();
+  const configured = (import.meta.env?.VITE_API_BASE_URL || '').trim();
   if (!configured) return '';
 
   let url: URL;
@@ -53,9 +53,11 @@ export async function apiRequest<T>(
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
   });
 
-  const data = await response.json().catch(() => ({}));
+  const data: unknown = await response.json().catch(() => null);
   if (!response.ok) {
-    throw new Error((data as { error?: string }).error || `Request failed (${response.status})`);
+    const error = data && typeof data === 'object' && 'error' in data ? data.error : null;
+    throw new Error(typeof error === 'string' && error.trim() ? error : `Request failed (${response.status})`);
   }
+  if (data === null) throw new Error('The API returned no usable result.');
   return data as T;
 }

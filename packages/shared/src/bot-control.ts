@@ -24,6 +24,7 @@ export interface BotControlPayloadMap {
     actorUsername: string;
   };
   'member.applyRoleChanges': {
+    sourceModule: 'clan' | 'onboarding';
     userId: string;
     changes: Array<{ action: 'grant' | 'remove'; roleName: string; reason: string }>;
   };
@@ -70,7 +71,7 @@ export interface BotControlResultMap {
     created: { key: string; name: string; channelId: string | null }[];
     error?: string;
   };
-  'member.applyRoleChanges': { ok: boolean; error?: string };
+  'member.applyRoleChanges': { ok: boolean; error?: string; appliedCount?: number };
   'member.getRoleNames': Record<string, string[] | null>;
   'rolePanel.publish': { ok: boolean; messageId?: string; error?: string };
   'rules.publish': { ok: boolean; messageId?: string; error?: string };
@@ -114,4 +115,18 @@ export interface BotRuntimeSnapshot {
   lastError: string | null;
   startedAt: string | null;
   updatedAt: string;
+}
+
+export function isBotAvailableForGuild(
+  runtime: Pick<BotRuntimeSnapshot, 'connected' | 'mode' | 'guildIds' | 'updatedAt'>,
+  guildId: string,
+  now = Date.now(),
+): boolean {
+  const updatedAt = Date.parse(runtime.updatedAt);
+  return runtime.connected && runtime.mode === 'live_gateway' &&
+    Math.abs(now - updatedAt) <= 30_000 && runtime.guildIds.includes(guildId);
+}
+
+export function isVerifiedPublication(result: { ok: boolean; messageId?: string }): boolean {
+  return result.ok && typeof result.messageId === 'string' && /^\d{17,20}$/.test(result.messageId);
 }

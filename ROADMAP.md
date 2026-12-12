@@ -47,14 +47,22 @@ Status is based on repository inspection, not assumptions from UI labels. “Exi
 - **Tests:** join/update/leave/rejoin, missing-record recovery, pagination, idempotency, departed-member filtering.
 
 ### Phase 0.7 – Dashboard/API functional audit and repair
-- [ ] Map every dashboard action to its API route, authorization capability, database mutation and bot-side effect.
-- [ ] Remove, disable or correctly implement controls that currently have no working operation.
-- [ ] Replace the manual scheduler API action (currently returns HTTP 503) with a bot-owned, authenticated queue action or remove the misleading control.
-- [ ] Apply module toggles consistently to navigation, routes, commands and bot event handlers—not just save the flags.
-- [ ] Add clear loading, success, failure and offline states; never show a successful UI state for an unverified Discord operation.
-- [ ] Reconcile documentation with actual route behavior.
-- **Acceptance:** every visible control has a verified end-to-end behavior or is explicitly marked unavailable.
-- **Tests:** component/API contract tests, capability tests, bot-offline tests, integration tests.
+- Bot dispatch has regression coverage for offline, stale, standby and wrong-guild runtimes.
+- Language publishing requires a verified category ID and distinct Discord channel IDs for every intended channel before saving the language as enabled.
+- Rules and role-panel publishing require a Discord message ID before recording success.
+- Multi-step member role edits report partial Discord changes and stop at the first failure.
+- The dashboard HTTP client preserves offline and partial Discord errors and rejects unusable success responses. This behavior is tested with mocked HTTP responses.
+- The dashboard command catalogue and Discord help omit commands owned by disabled modules.
+- The dependency audit flagged `websocket-driver`. The lockfile now resolves the patched release.
+- **Status:** implementation and automated verification complete. Live end-to-end acceptance is tracked in Phase 1.5. Dashboard guild snapshots are scoped to the active session and guild.
+- [x] Map dashboard actions to routes, capabilities, persistence and bot effects in [Dashboard API audit](docs/DASHBOARD_API_AUDIT.md).
+- [x] Remove or mark unsupported controls identified in the audit. Onboarding buttons reflect module state. Ticket creation is a dashboard record. Discord announcement delivery is explicitly unavailable.
+- [x] Remove the manual scheduler control from the dashboard. The legacy API route remains an explicit HTTP 503 for older dashboard versions.
+- [x] Apply module toggles to navigation, feature routes, command discovery and execution, queue consumers, feature message handlers and scheduled community work. Safety cleanup continues.
+- [x] Add pending, failure and success feedback to command execution and distinguish verified, partial and unverified Discord results in the audited paths.
+- [x] Reconcile documentation with actual route behavior.
+- **Acceptance:** dashboard routes and Discord result handling pass automated checks. The live end-to-end check for visible controls is deferred to Phase 1.5 under the owner's testing plan.
+- **Tests:** automated dashboard guild method/path contract and critical route-declaration checks, command capability and bot-offline regression tests. These are static and local checks; live acceptance belongs to Phase 1.5.
 
 ### Phase 0.8 – Generic guild model and modular bot foundation
 - [ ] Separate generic guild settings from legacy clan-rank, language-role and ShadowSlayers-specific assumptions.
@@ -117,6 +125,7 @@ Status is based on repository inspection, not assumptions from UI labels. “Exi
 - **Acceptance:** documented threat model, tested recovery and no known cross-guild access path.
 
 ### Phase 1.5 – Final end-to-end QA and release
+- [ ] Run Phase 0.7 live acceptance for visible controls using the dashboard API audit. Verify module toggles, unavailable controls, offline behavior, partial setup and role changes, verified publishing, and isolation when switching between two guilds.
 - [ ] Run deferred manual acceptance checks from earlier phases in a coordinated deployment. For Phase 0.6, compare Discord member IDs and counts with Firestore and dashboard, test join, rename and role changes, leave/rejoin without losing progress, restart and Gateway resume, and confirm a concurrent API write cannot overwrite a newer bot write.
 - [ ] Test with at least two independent test guilds with different module selections.
 - [ ] Verify fresh install, setup handoff, template preview/apply, custom commands and member lifecycle.

@@ -74,23 +74,23 @@ export const ServerManagementView: React.FC<ServerManagementViewProps> = ({
     try {
       const res = await onConfirmSetup(setupMode);
       setExplicitConfirm(false);
-      if (res.executionMode === 'live_discord') {
+      const outcome = setupOutcome(res);
+      if (outcome !== 'unverified') {
         const manualNote =
           res.report?.skippedManualItems && res.report.skippedManualItems.length > 0
             ? ` ${t('Manual-only skipped')}: ${res.report.skippedManualItems.join(', ')}.`
             : '';
-        setFeedback(
+        const summary =
           t('Executed additive {{mode}} setup against live Discord guild ({{applied}} applied, {{failed}} failed).{{manualNote}}', {
             mode: t(setupMode),
             applied: res.report?.appliedCount ?? 0,
             failed: res.report?.failedCount ?? 0,
             manualNote,
-          }),
-        );
+          });
+        if (outcome === 'partial') setError(`${summary} ${t('Conflicts')}: ${res.report?.skippedConflicts ?? 0}.`);
+        else setFeedback(summary);
       } else {
-        setFeedback(
-          t('Setup plan confirmed in database (standby mode: live Discord Gateway is not currently connected, so changes are marked "confirmed" rather than "applied").'),
-        );
+        setError(t('Discord setup could not be verified.'));
       }
     } catch (err) {
       setError(err instanceof Error ? t(err.message) : t('Confirmation failed'));
@@ -391,3 +391,4 @@ export const ServerManagementView: React.FC<ServerManagementViewProps> = ({
     </div>
   );
 };
+import { setupOutcome } from '../../lib/setup-outcome';
