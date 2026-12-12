@@ -1,3 +1,4 @@
+import { isRunnableScheduledTask, type TaskVersion } from '../../shared/src/scheduled-recovery.ts';
 import type { AutomationRun } from '../../shared/src/guild-automation.ts';
 import fs from 'fs';
 import path from 'path';
@@ -39,10 +40,11 @@ export interface DatabaseAdapter {
   appendAuditLog(guildId: string, entry: AuditLogEntry): Promise<void>;
   anonymizeGuildUserData(guildId: string, userId: string): Promise<void>;
   pruneExpiredAuditLogs(nowIso: string): Promise<number>;
-  getPendingTasks(nowIso: string): Promise<ScheduledTask[]>;
-  updateTaskStatus(guildId: string, taskId: string, patch: Partial<ScheduledTask>): Promise<void>;
+  getPendingTasks(nowIso: string, includeInterrupted?: boolean): Promise<ScheduledTask[]>;
+  updateTaskStatus(guildId: string, taskId: string, patch: Partial<ScheduledTask>, expected?: TaskVersion): Promise<boolean>;
   enqueueBotCommand(command: BotControlCommand): Promise<void>;
   getBotCommand(guildId: string, commandId: string): Promise<BotControlCommand | null>;
+  reconcileExpiredBotCommands?(nowIso: string): Promise<number>;
   claimNextBotCommand(guildIds: string[], workerId: string, nowIso: string): Promise<BotControlCommand | null>;
   completeBotCommand(
     guildId: string,
@@ -137,17 +139,8 @@ export class LocalPersistentAdapter implements DatabaseAdapter {
       }
 
       const existingTaskMap = new Map(existing.scheduledTasks.map((t) => [t.id, t]));
-      next.scheduledTasks = next.scheduledTasks.map((t) => {
-        const live = existingTaskMap.get(t.id);
-        if (
-          live &&
-          ((live.status === 'completed' && t.status !== 'completed') ||
-            (live.status === 'running' && t.status === 'pending'))
-        ) {
-          return structuredClone(live);
-        }
-        return t;
-      });
+      next.scheduledTasks = next.scheduledTasks.map(task => structuredClone(existingTaskMap.get(task.id) ?? task));
+
     }
 
     next.updatedAt = new Date().toISOString();
@@ -204,12 +197,12 @@ export class LocalPersistentAdapter implements DatabaseAdapter {
     return removed;
   }
 
-  async getPendingTasks(nowIso: string): Promise<ScheduledTask[]> {
+  async getPendingTasks(nowIso: string, includeInterrupted = false): Promise<ScheduledTask[]> {
     const nowMs = new Date(nowIso).getTime();
     const due: ScheduledTask[] = [];
     for (const guild of Object.values(this.state.guilds)) {
       for (const task of guild.scheduledTasks) {
-        if (task.status === 'pending' && new Date(task.runAt).getTime() <= nowMs) {
+        if (isRunnableScheduledTask(task, nowMs, includeInterrupted)) {
           due.push({ ...task });
         }
       }
@@ -217,17 +210,17 @@ export class LocalPersistentAdapter implements DatabaseAdapter {
     return due;
   }
 
-  async updateTaskStatus(guildId: string, taskId: string, patch: Partial<ScheduledTask>): Promise<void> {
+  async updateTaskStatus(guildId: string, taskId: string, patch: Partial<ScheduledTask>, expected?: TaskVersion): Promise<boolean> {
     const guild = this.state.guilds[guildId];
     if (!guild) throw new Error(`[Database] Cannot update scheduled task: guild "${guildId}" does not exist.`);
     const task = guild.scheduledTasks.find((t) => t.id === taskId);
     if (!task) throw new Error(`[Database] Cannot update scheduled task "${taskId}": task does not exist.`);
-    if (task.status === 'completed' && patch.status && patch.status !== 'completed') {
-      return;
-    }
+    if (expected && (expected.status !== task.status || expected.attempts !== task.attempts)) return false;
+    if (task.status === 'completed' && patch.status && patch.status !== 'completed') return false;
     Object.assign(task, patch);
     guild.updatedAt = new Date().toISOString();
     await this.flush();
+    return true;
   }
 
   async enqueueBotCommand(): Promise<void> {

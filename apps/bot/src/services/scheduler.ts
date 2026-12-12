@@ -1,11 +1,6 @@
 import type { DatabaseAdapter } from '../../../../packages/database/src/adapter.ts';
 import type { ScheduledTask } from '../../../../packages/shared/src/types.ts';
 
-/**
- * Crash-safe, idempotent scheduled task runner.
- * Persists task state in DatabaseAdapter and uses an in-flight lock so reconnects or restarts
- * never double-execute tempbans, temporary roles, giveaways, reminders, or announcements.
- */
 export class PersistentTaskScheduler {
   private nextLogCleanupAt = 0;
   private readonly inFlight = new Set<string>();
@@ -54,7 +49,7 @@ export class PersistentTaskScheduler {
   }
 
   async tick(nowIso = new Date().toISOString()): Promise<number> {
-    const dueTasks = await this.db.getPendingTasks(nowIso);
+    const dueTasks = await this.db.getPendingTasks(nowIso, true);
     let executed = 0;
 
     for (const task of dueTasks) {
@@ -68,26 +63,32 @@ export class PersistentTaskScheduler {
         // Expiring sanctions and grants and purging retained logs remain safety cleanup.
         const communityTask = task.type === 'reminder' || task.type === 'giveaway_draw' ||
           task.type === 'scheduled_announcement';
+        if (task.status === 'running' &&
+            (this.onDispatch || !['reminder', 'giveaway_draw', 'log_cleanup'].includes(task.type) || task.attempts >= 3)) {
+          await this.db.updateTaskStatus(task.guildId, task.id, {
+            status: 'failed', lastError: 'The previous run was interrupted. Verify the outcome before retrying.',
+          }, task);
+          continue;
+        }
         if (communityTask && (!guild.modules.scheduler || !guild.modules.community)) continue;
-        await this.db.updateTaskStatus(task.guildId, task.id, {
-          status: 'running',
-          attempts: task.attempts + 1,
-        });
-
-        await this.executeTask(task);
-
-        await this.db.updateTaskStatus(task.guildId, task.id, {
-          status: 'completed',
-          completedAt: new Date().toISOString(),
-          lastError: null,
-        });
-        executed += 1;
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        await this.db.updateTaskStatus(task.guildId, task.id, {
-          status: 'failed',
-          lastError: message,
-        });
+        const attempt = { status: 'running' as const, attempts: task.attempts + 1 };
+        const claimed = await this.db.updateTaskStatus(task.guildId, task.id, {
+          ...attempt, startedAt: nowIso, lastError: null,
+        }, task);
+        if (!claimed) continue;
+        try {
+          await this.executeTask(task);
+          const completed = await this.db.updateTaskStatus(task.guildId, task.id, {
+            status: 'completed', completedAt: new Date().toISOString(), lastError: null,
+          }, attempt);
+          if (completed) executed += 1;
+        } catch {
+          await this.db.updateTaskStatus(task.guildId, task.id, {
+            status: 'failed', lastError: 'Scheduled work failed. Verify the outcome before retrying.',
+          }, attempt);
+        }
+      } catch (error) {
+        this.onError(error);
       } finally {
         this.inFlight.delete(taskKey);
       }

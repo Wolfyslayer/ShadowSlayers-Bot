@@ -341,6 +341,8 @@ export class ShadowSlayersBotClient {
     }
   }
 
+  private nextControlRecoveryAt = 0;
+
   private async pollBotControlCommands(): Promise<void> {
     if (
       this.db.driverName !== 'firestore' ||
@@ -350,6 +352,16 @@ export class ShadowSlayersBotClient {
     ) return;
 
     this.controlPoll = (async () => {
+      const now = Date.now();
+      if (now >= this.nextControlRecoveryAt) {
+        this.nextControlRecoveryAt = now + 60_000;
+        try {
+          const count = await this.db.reconcileExpiredBotCommands?.(new Date(now).toISOString());
+          if (count) console.info(JSON.stringify({ severity: 'WARNING', event: 'bot_command_recovery', count }));
+        } catch {
+          console.error(JSON.stringify({ severity: 'ERROR', event: 'bot_command_recovery_failed' }));
+        }
+      }
       const guildIds = [...this.client!.guilds.cache.keys()];
       const command = await this.db.claimNextBotCommand(
         guildIds,

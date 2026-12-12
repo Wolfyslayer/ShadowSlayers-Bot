@@ -1234,3 +1234,32 @@ test('Security & role handling: unranked users get null rank with zero permissio
   fs.rmSync(tmpFile, { force: true });
 });
 
+
+test('scheduler restart resumes interrupted data-only work and does not replay an uncertain announcement', async (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'shadowslayers-scheduler-recovery-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const file = path.join(directory, 'db.json');
+  const db = new LocalPersistentAdapter(file, 'recovery-guild');
+  await db.init();
+  const guild = await db.getGuild('recovery-guild');
+  assert.ok(guild);
+  guild.modules = { ...guild.modules, community: true, scheduler: true };
+  const time = '2026-01-01T00:00:00.000Z';
+  for (const type of ['reminder', 'scheduled_announcement'] as const) {
+    guild.scheduledTasks.push({
+      id: type, guildId: guild.guildId, type, targetId: 'item', description: type,
+      runAt: time, status: 'running', attempts: 1, startedAt: time,
+      lastError: null, completedAt: null, createdAt: time,
+    });
+  }
+  await db.saveGuild(guild);
+  const restarted = new LocalPersistentAdapter(file, guild.guildId);
+  await restarted.init();
+  const scheduler = new PersistentTaskScheduler(restarted);
+  assert.equal(await scheduler.tick('2026-01-01T00:09:00.000Z'), 0);
+  assert.equal(await scheduler.tick('2026-01-01T00:10:00.000Z'), 1);
+  const saved = await restarted.getGuild(guild.guildId);
+  assert.equal(saved?.scheduledTasks.find(task => task.id === 'reminder')?.status, 'completed');
+  assert.equal(saved?.scheduledTasks.find(task => task.id === 'scheduled_announcement')?.status, 'failed');
+  assert.equal(await scheduler.tick('2026-01-01T00:11:00.000Z'), 0);
+});

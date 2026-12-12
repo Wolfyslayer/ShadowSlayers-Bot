@@ -656,6 +656,7 @@ export interface ScheduledTask {
   runAt: string;
   status: 'pending' | 'running' | 'completed' | 'failed';
   attempts: number;
+  startedAt?: string;
   lastError: string | null;
   completedAt: string | null;
   createdAt: string;

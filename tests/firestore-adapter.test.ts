@@ -65,6 +65,7 @@ function createInMemoryFirestoreClient(opts?: { failTransientCount?: number; fat
           const matches = filters.every((f) => {
             const actual = v[f.field];
             if (f.op === '==') return actual === f.value;
+            if (f.op === 'in') return Array.isArray(f.value) && f.value.includes(actual);
             if (typeof actual === 'string' && typeof f.value === 'string') {
               if (f.op === '<') return actual < f.value;
               if (f.op === '<=') return actual <= f.value;
@@ -677,4 +678,27 @@ test('automation claims are isolated by guild, shared across workers and bound t
   await second.finishAutomationRun('automation-a', 'event', 'sent');
   assert.deepEqual((await first.getAutomationRuns('automation-a')).map(run => run.status), ['sent']);
   assert.deepEqual(await second.getAutomationRuns('automation-b'), []);
+});
+
+test('restart reconciliation never replays a claimed Discord operation and rejects late completion', async () => {
+  const { client } = createInMemoryFirestoreClient();
+  const original = new FirestoreDatabaseAdapter({ client });
+  const restarted = new FirestoreDatabaseAdapter({ client });
+  await original.init();
+  const command: BotControlCommand<'guild.rescan'> = {
+    id: 'interrupted-job', guildId: 'target-guild', operation: 'guild.rescan',
+    payload: { snapshot: createInitialGuildSeed('target-guild').discovery },
+    actorUserId: 'discord-user', actorUsername: 'test', signature: 'fixture',
+    status: 'queued', createdAt: '2026-01-01T00:00:00.000Z', expiresAt: '2026-01-01T00:01:00.000Z',
+  };
+  await original.enqueueBotCommand(command);
+  assert.ok(await original.claimNextBotCommand([command.guildId], 'old-worker', '2026-01-01T00:00:01.000Z'));
+  assert.equal(await restarted.reconcileExpiredBotCommands('2026-01-01T00:10:59.000Z'), 0);
+  assert.equal(await restarted.reconcileExpiredBotCommands('2026-01-01T00:11:00.000Z'), 1);
+  assert.equal(await restarted.reconcileExpiredBotCommands('2026-01-01T00:12:00.000Z'), 0);
+  const recovered = await restarted.getBotCommand(command.guildId, command.id);
+  assert.equal(recovered?.status, 'failed');
+  assert.match(recovered?.error ?? '', /outcome is unknown/);
+  assert.equal(await original.completeBotCommand(command.guildId, command.id, 'old-worker', {}, 'fixture', '2026-01-01T00:12:00.000Z'), false);
+  assert.equal(await restarted.claimNextBotCommand([command.guildId], 'new-worker', '2026-01-01T00:12:00.000Z'), null);
 });
