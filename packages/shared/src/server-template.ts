@@ -76,3 +76,22 @@ export interface ServerTemplateDraft {
   revision: string;
   template: ServerTemplate;
 }
+
+export type TemplatePlanEntry = {
+  key: string;
+  kind: 'role' | ServerTemplate['channels'][number]['kind'];
+  name: string;
+  action: 'create' | 'keep' | 'conflict';
+  id?: string;
+};
+
+export interface ServerTemplatePreview {
+  revision: string;
+  fingerprint: string;
+  entries: TemplatePlanEntry[];
+}
+
+export interface ServerTemplateResult {
+  status: 'complete' | 'partial' | 'stale' | 'conflict';
+  entries: { key: string; kind: TemplatePlanEntry['kind']; status: 'created' | 'kept' | 'failed' | 'skipped'; id?: string }[];
+}
