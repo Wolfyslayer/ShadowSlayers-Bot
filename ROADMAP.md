@@ -84,6 +84,7 @@ Status is based on repository inspection, not assumptions from UI labels. “Exi
 - **Tests:** cross-guild isolation, module enable/disable, permission boundaries, startup and container build.
 
 ### Phase 0.9 – Secure install welcome and dashboard handoff
+- **Status:** installation welcome uses the existing Discord system channel when it is writable. The bot claims at most one send attempt per guild and suppresses mentions. Secure dashboard handoff is pending.
 - [ ] On bot installation, send one welcome/setup message in a safe system channel or an explicitly selected channel.
 - [ ] Welcome message explains how to start with `/setup`; avoid unsolicited channel creation.
 - [ ] Implement `/setup` as a private response with an “Open dashboard” action.

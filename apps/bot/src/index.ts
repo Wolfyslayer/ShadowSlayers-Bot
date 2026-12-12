@@ -353,6 +353,25 @@ export class ShadowSlayersBotClient {
       this.retryGuildWrite(() => this.refreshGuildMemberSnapshot(discordGuild)));
   }
 
+  private async sendInstallationWelcome(guild: Guild): Promise<void> {
+    const channel = guild.systemChannel;
+    if (!channel || channel.guildId !== guild.id || channel.type !== ChannelType.GuildText) return;
+    const bot = guild.members.me ?? await guild.members.fetchMe();
+    if (!channel.permissionsFor(bot).has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages])) return;
+
+    await this.memberSyncQueue.run(guild.id, async () => {
+      const state = await this.db.getGuild(guild.id);
+      if (!state || state.installationWelcomeAttemptedAt) return;
+      // Persist the claim before sending so reconnects cannot produce duplicates.
+      state.installationWelcomeAttemptedAt = new Date().toISOString();
+      await this.db.saveGuild(state);
+      await channel.send({
+        content: 'Thanks for adding ShadowSlayers! A server manager can run `/setup` to get started.',
+        allowedMentions: { parse: [] },
+      });
+    });
+  }
+
   private async retryGuildWrite(operation: () => Promise<void>): Promise<void> {
     for (let attempt = 0; ; attempt++) {
       try {
@@ -1207,6 +1226,9 @@ export class ShadowSlayersBotClient {
         // register directly for this guild instead of depending on the full cache
         // being refreshed and re-hashing every guild on the client.
         await this.registerSlashCommandsForGuild(botToken, clientId, guild.id);
+        await this.sendInstallationWelcome(guild).catch((error) => {
+          console.error(`[ShadowSlayers] Welcome message could not be sent for guild ${guild.id}:`, error);
+        });
 
         this.status.guildCount = this.client?.guilds.cache.size ?? 0;
         this.status.lastError = null;
