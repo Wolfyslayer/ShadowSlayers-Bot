@@ -65,6 +65,7 @@ Status is based on repository inspection, not assumptions from UI labels. “Exi
 - **Tests:** automated dashboard guild method/path contract and critical route-declaration checks, command capability and bot-offline regression tests. These are static and local checks; live acceptance belongs to Phase 1.5.
 
 ### Phase 0.8 – Generic guild model and modular bot foundation
+- The API supports owner-managed per-capability Discord role allowlists scoped to each guild. Role lists restrict native permissions. Bot and dashboard settings integration are pending.
 - Pin the Firebase Admin transitive database compatibility package to the latest Node 22-compatible release in its supported range. CI now builds the actual API container and checks its bundled entry point without deployment credentials.
 - The module catalog owns both command-category and individual command-root assignments.
 - Gateway slash commands use native Discord privileges. Live moderation revalidates the actor and checks the target's live Discord hierarchy before applying member actions.

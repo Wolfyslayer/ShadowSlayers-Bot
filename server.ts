@@ -19,6 +19,8 @@ import {
 } from './packages/permissions/src/hierarchy.ts';
 import {
   hasDiscordDashboardCapability,
+  allowsGuildRolePolicy,
+  guildRolePolicySchema,
   qualifiesAsDiscordGuildManager,
   type DiscordOAuthGuildAccess,
 } from './packages/permissions/src/discord-guild-access.ts';
@@ -186,6 +188,7 @@ async function fetchLiveDiscordGuildAccess(
     name: guild.name,
     owner: guild.owner_id === userId,
     permissions: permissions.toString(),
+    roleIds: member.roles,
   };
   discordAccessCache.set(cacheKey, { expiresAt: Date.now() + 15_000, access });
   return access;
@@ -482,14 +485,18 @@ async function bootstrap() {
           return;
         }
       }
-      if (module) {
+      if (module || (capability && activeDiscordAccess)) {
         try {
           const guild = await db.getGuild(targetGuildId);
           if (!guild) {
             res.status(404).json({ error: 'Guild not found' });
             return;
           }
-          if (guild.modules?.[module] !== true) {
+          if (capability && activeDiscordAccess && !allowsGuildRolePolicy(guild, activeDiscordAccess, capability)) {
+            res.status(403).json({ error: 'Your Discord roles do not allow this action in this guild.' });
+            return;
+          }
+          if (module && guild.modules?.[module] !== true) {
             res.status(403).json({ error: 'This module is disabled for this guild.' });
             return;
           }
@@ -2533,6 +2540,19 @@ async function bootstrap() {
     if (!guild) {
       res.status(404).json({ error: 'Guild not found' });
       return;
+    }
+    if (req.body?.rolePolicy !== undefined) {
+      const owner = await fetchLiveDiscordGuildAccess(guild.guildId, req.sessionUser!.userId);
+      if (!owner?.owner) {
+        res.status(403).json({ error: 'Only the Discord server owner may change role access rules.' });
+        return;
+      }
+      const policy = guildRolePolicySchema.safeParse(req.body.rolePolicy);
+      if (!policy.success) {
+        res.status(400).json({ error: 'Invalid guild role access rules.' });
+        return;
+      }
+      guild.rolePolicy = policy.data;
     }
     if (req.body?.modules !== undefined) {
       const modules = guildModulePatchSchema.safeParse(req.body.modules);

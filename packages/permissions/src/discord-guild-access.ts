@@ -1,10 +1,28 @@
-import type { PermissionCapability } from './hierarchy.ts';
+import { z } from 'zod';
+import { ALL_CAPABILITIES, type PermissionCapability } from './hierarchy.ts';
 
 export interface DiscordOAuthGuildAccess {
   id: string;
   name: string;
   owner: boolean;
   permissions: string;
+  roleIds?: readonly string[];
+}
+
+export const guildRolePolicySchema = z.partialRecord(
+  z.enum(ALL_CAPABILITIES),
+  z.array(z.string().regex(/^\d{17,20}$/)).max(25),
+);
+export type GuildRolePolicy = z.infer<typeof guildRolePolicySchema>;
+
+export function allowsGuildRolePolicy(
+  guild: { guildId: string; rolePolicy?: GuildRolePolicy },
+  actor: DiscordOAuthGuildAccess,
+  capability: PermissionCapability,
+): boolean {
+  if (guild.guildId !== actor.id) return false;
+  const allowed = guild.rolePolicy?.[capability];
+  return actor.owner || allowed === undefined || allowed.some((roleId) => actor.roleIds?.includes(roleId));
 }
 
 export const DISCORD_PERMISSION_FLAGS = {

@@ -678,6 +678,7 @@ export interface GuildModulesConfig {
 }
 
 export interface GuildState {
+  rolePolicy?: import('../../permissions/src/discord-guild-access.ts').GuildRolePolicy;
   schemaVersion: number;
   guildId: string;
   guildName: string;
