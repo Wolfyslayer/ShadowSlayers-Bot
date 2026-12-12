@@ -289,3 +289,18 @@ Discord IDs. This phase does not add notification delivery to modules.
 No manual Firestore migration or new environment variable is required. The bot
 writes a short-lived application lease under the guild to prevent overlapping
 template applications. The ordinary Phase 1.5 checklist covers live verification.
+
+### Phase 1.1 guild feature selection
+
+Publish the matching API and dashboard, then update the Lunafy bot. In the
+dashboard, **Settings** lists module descriptions, bot permissions, dependencies
+and the built-in command roots. Command choices apply to all subcommands under
+that root. The bot refreshes guild registrations every two minutes while
+running and checks the current settings when handling an interaction. The
+global registration is reconciled to keep only the core /setup fallback when
+global scope is active. The scheduler requires Community. Disabling Community
+while Scheduler is active requires a separate confirmation in Settings.
+
+Existing guilds keep their module configuration and built-in commands unless
+an administrator changes the choices. No manual migrations, variables or new
+bot permissions are required for these controls.

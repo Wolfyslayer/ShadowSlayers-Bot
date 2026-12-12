@@ -31,7 +31,7 @@ export const GUILD_MODULES: Readonly<Record<ModuleId, ModuleManifest>> = {
   tickets: { navigation: ['tickets', 'support'], commandCategories: ['Support'], dependencies: [] },
   community: { navigation: ['community'], commandCategories: ['Community'], commandRoots: ['custom-response'], dependencies: [] },
   clan: { navigation: ['clan'], commandCategories: ['Clan'], dependencies: [] },
-  scheduler: { navigation: [], commandCategories: [], dependencies: [] },
+  scheduler: { navigation: [], commandCategories: [], dependencies: ['community'] },
 };
 
 const moduleEntries = Object.entries(GUILD_MODULES) as [ModuleId, ModuleManifest][];
@@ -84,4 +84,33 @@ export function createDisabledModules(): GuildModulesConfig {
     moderation: false, automod: false, logging: false, progression: false,
     recruitment: false, tickets: false, community: false, clan: false, scheduler: false,
   };
+}
+
+export interface BuiltInCommandOption {
+  root: string;
+  requiredModules: ModuleId[];
+  subcommands: string[];
+}
+
+export interface GuildFeaturePatch {
+  modules?: Partial<GuildModulesConfig>;
+  confirmedDependents?: ModuleId[];
+  command?: { root: string; enabled: boolean };
+  rolePolicy?: import('./types.ts').GuildState['rolePolicy'];
+}
+
+export function planGuildModuleChange(current: GuildModulesConfig, patch: Partial<GuildModulesConfig>) {
+  const modules = { ...current, ...patch };
+  const enabledDependents: ModuleId[] = [];
+  const missing: ModuleId[] = [];
+  for (const [id, manifest] of moduleEntries) {
+    for (const dependency of manifest.dependencies) {
+      if (!modules[dependency] && patch[id] === true) missing.push(dependency);
+      if (current[id] && current[dependency] && !modules[dependency]) {
+        enabledDependents.push(id);
+        modules[id] = false;
+      }
+    }
+  }
+  return { modules, enabledDependents, missing };
 }

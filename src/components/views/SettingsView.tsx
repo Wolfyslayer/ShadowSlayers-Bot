@@ -3,13 +3,15 @@ import { Download } from 'lucide-react';
 import { getRankHierarchyTable } from '../../../packages/permissions/src/hierarchy';
 import { guildRolePolicySchema } from '../../../packages/permissions/src/discord-guild-access';
 import type { GuildModulesConfig, GuildState } from '../../../packages/shared/src/types';
+import { getGuildModuleManifest, planGuildModuleChange, type BuiltInCommandOption, type GuildFeaturePatch } from '../../../packages/shared/src/guild-modules';
 import { useLocale } from '../../lib/LocaleProvider';
 
 interface SettingsViewProps {
   guild: GuildState;
   databaseAdapter: string;
   canManageRolePolicy: boolean;
-  onSaveSettings: (patch: { modules?: GuildModulesConfig; rolePolicy?: GuildState['rolePolicy'] }) => Promise<void>;
+  commandCatalogue: BuiltInCommandOption[];
+  onSaveSettings: (patch: GuildFeaturePatch) => Promise<void>;
   onDownloadBackup: () => Promise<void>;
 }
 
@@ -17,28 +19,56 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   guild,
   databaseAdapter,
   canManageRolePolicy,
+  commandCatalogue,
   onSaveSettings,
   onDownloadBackup,
 }) => {
   const { t } = useLocale();
-  const [modules, setModules] = useState<GuildModulesConfig>(guild.modules);
+  const modules = guild.modules;
+  const [savingFeatures, setSavingFeatures] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [policyJson, setPolicyJson] = useState(() => JSON.stringify(guild.rolePolicy ?? {}, null, 2));
   const [savingPolicy, setSavingPolicy] = useState(false);
   const hierarchy = getRankHierarchyTable();
 
-  const toggleModule = async (key: keyof GuildModulesConfig) => {
-    const next = { ...modules, [key]: !modules[key] };
+  const saveFeatures = async (patch: GuildFeaturePatch) => {
     setError(null);
     setFeedback(null);
+    setSavingFeatures(true);
     try {
-      await onSaveSettings({ modules: next });
-      setModules(next);
-      setFeedback(t('Module "{{module}}" {{state}}.', { module: t(key), state: next[key] ? t('enabled') : t('disabled') }));
+      await onSaveSettings(patch);
+      setFeedback(t('Guild feature settings saved.'));
     } catch (err) {
       setError(err instanceof Error ? t(err.message) : t('Save failed'));
+    } finally {
+      setSavingFeatures(false);
     }
+  };
+
+  const toggleModule = (key: keyof GuildModulesConfig) => {
+    const patch = { [key]: !modules[key] };
+    const plan = planGuildModuleChange(modules, patch);
+    if (plan.enabledDependents.length && !window.confirm(t('Also disable these dependent modules: {{modules}}?', {
+      modules: plan.enabledDependents.map(id => t(id)).join(', '),
+    }))) return;
+    void saveFeatures({ modules: patch, confirmedDependents: plan.enabledDependents });
+  };
+
+  const moduleDescriptions: Record<keyof GuildModulesConfig, string> = {
+    discovery: 'Review the server structure and permissions.',
+    multilingual: 'Manage languages, translations and language channels.',
+    onboarding: 'Manage rules acceptance and onboarding roles.',
+    roles: 'Manage role panels and role assignments.',
+    moderation: 'Manage moderation actions and cases.',
+    automod: 'Apply configured message moderation rules.',
+    logging: 'Manage audit log retention and routing.',
+    progression: 'Track member activity and progression.',
+    recruitment: 'Manage application forms and reviews.',
+    tickets: 'Manage support requests and replies.',
+    community: 'Manage polls, giveaways and custom responses.',
+    clan: 'Enable optional clan ranks and game tools.',
+    scheduler: 'Run scheduled community reminders and events.',
   };
 
   return (
@@ -71,22 +101,49 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <div className="lg:col-span-5 rounded-xl border border-slate-800 bg-[#121620] p-6 space-y-4">
           <h3 className="font-display text-lg font-semibold text-slate-100">{t('Platform Modules')}</h3>
           <div className="divide-y divide-slate-800/70">
-            {(Object.keys(modules) as (keyof GuildModulesConfig)[]).map((key) => (
-              <label key={key} className="py-2.5 flex items-center justify-between cursor-pointer">
-                <span className="text-sm capitalize text-slate-200">{t(key)}</span>
-                <input
-                  type="checkbox"
-                  checked={modules[key]}
-                  onChange={() => void toggleModule(key)}
-                  className="w-4 h-4 accent-amber-500"
-                />
-              </label>
-            ))}
+            {(Object.keys(modules) as (keyof GuildModulesConfig)[]).map(key => {
+              const { dependencies, botPermissions } = getGuildModuleManifest(key);
+              const blocked = !modules[key] && dependencies.some(id => !modules[id]);
+              return (
+                <label key={key} className="flex items-start justify-between gap-3 py-3">
+                  <span>
+                    <span className="block capitalize font-medium">{t(key)}</span>
+                    <span className="block text-sm text-slate-400">{t(moduleDescriptions[key])}</span>
+                    {dependencies.length > 0 && <span className="block text-sm">{t('Requires')}{' · '}{dependencies.map(id => t(id)).join(', ')}</span>}
+                    {botPermissions.length > 0 && <span className="block text-sm">{t('Bot permissions')}{' · '}{botPermissions.join(', ')}</span>}
+                  </span>
+                  <input type="checkbox" checked={modules[key]} disabled={savingFeatures || blocked}
+                    onChange={() => toggleModule(key)} className="mt-1 h-4 w-4 accent-amber-500" />
+                </label>
+              );
+            })}
           </div>
         </div>
 
         {/* RBAC & Hosting Info */}
         <div className="lg:col-span-7 space-y-6">
+          <section className="app-panel space-y-3 p-6">
+            <h3 className="font-semibold">{t('Built-in Discord commands')}</h3>
+            <p className="text-sm text-slate-400">{t('Discord can take up to two minutes to show changes after saving. /setup is always available.')}</p>
+            <div className="divide-y divide-slate-800/70">
+              {commandCatalogue.map(({ root, requiredModules, subcommands }) => {
+                const allowedByModules = requiredModules.every(id => modules[id]);
+                const enabled = !guild.disabledCommandRoots?.includes(root);
+                return (
+                  <label key={root} className="flex items-start justify-between gap-3 py-3">
+                    <span>
+                      <code>/{root}</code>
+                      {subcommands.length > 0 && <span className="block text-sm text-slate-400">{subcommands.join(', ')}</span>}
+                      {requiredModules.length > 0 && <span className="block text-sm">{t('Requires')}{' · '}{requiredModules.map(id => t(id)).join(', ')}</span>}
+                    </span>
+                    <input type="checkbox" checked={allowedByModules && enabled} disabled={savingFeatures || !allowedByModules}
+                      className="mt-1 h-4 w-4 accent-amber-500"
+                      onChange={() => void saveFeatures({ command: { root, enabled: !enabled } })} />
+                  </label>
+                );
+              })}
+            </div>
+          </section>
           {canManageRolePolicy && <form className="app-panel space-y-3 p-6" onSubmit={async (event) => {
             event.preventDefault();
             if (savingPolicy) return;

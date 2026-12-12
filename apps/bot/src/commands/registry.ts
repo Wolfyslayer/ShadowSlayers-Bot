@@ -804,11 +804,33 @@ export function commandModule(command: Pick<CommandDescriptor, 'name' | 'categor
   return moduleForCommand(command.name, command.category);
 }
 
-export function commandsForModules(modules: GuildState['modules']): CommandDescriptor[] {
-  return SLASH_COMMANDS.filter((command) => {
-    const module = commandModule(command);
-    return !module || modules[module] === true;
-  });
+const protectedCommandRoot = 'setup';
+const commandRoot = (name: string) => name.split(' ')[0];
+
+export const configurableCommandRoots = [...new Set(SLASH_COMMANDS.map(command => commandRoot(command.name)))]
+  .filter(root => root !== protectedCommandRoot);
+
+export const builtInCommandCatalogue: BuiltInCommandOption[] = configurableCommandRoots.map(root => {
+  const commands = SLASH_COMMANDS.filter(command => commandRoot(command.name) === root);
+  const requiredModules = [...new Set(commands.flatMap(command => commandModule(command) ?? []))];
+  if (root === 'legacy-setup') requiredModules.push('clan');
+  return { root, requiredModules, subcommands: commands.map(command => command.name).filter(name => name !== root) };
+});
+
+export function isBuiltInCommandEnabled(
+  command: CommandDescriptor,
+  modules: GuildState['modules'],
+  disabledRoots: readonly string[] = [],
+): boolean {
+  const root = commandRoot(command.name);
+  if (root === protectedCommandRoot) return true;
+  const module = commandModule(command);
+  return !disabledRoots.includes(root) && (!module || modules[module] === true) &&
+    (root !== 'legacy-setup' || modules.clan);
+}
+
+export function commandsForModules(modules: GuildState['modules'], disabledRoots?: readonly string[]): CommandDescriptor[] {
+  return SLASH_COMMANDS.filter(command => isBuiltInCommandEnabled(command, modules, disabledRoots));
 }
 
 export async function executeSlashCommand(
@@ -837,9 +859,11 @@ export async function executeSlashCommand(
   if (!guild) {
     return { ok: false, title: 'Guild Not Found', message: `Guild "${ctx.guildId}" is not initialized.` };
   }
-  const module = commandModule(descriptor);
-  if (module && !guild.modules[module]) {
+  if (!isBuiltInCommandEnabled(descriptor, guild.modules)) {
     return { ok: false, title: 'Module Disabled', message: 'This module is disabled for this guild.' };
+  }
+  if (!isBuiltInCommandEnabled(descriptor, guild.modules, guild.disabledCommandRoots)) {
+    return { ok: false, title: 'Command Disabled', message: 'This command is disabled for this guild.' };
   }
 
   const bundle = guild.translations[ctx.locale] ?? guild.translations.en;
@@ -882,7 +906,7 @@ export async function executeSlashCommand(
   switch (normalized) {
     case 'help': {
       const catFilter = getStringArg(ctx.args, 'category').toLowerCase();
-      const filtered = commandsForModules(guild.modules).filter((c) => !catFilter || c.category.toLowerCase().includes(catFilter));
+      const filtered = commandsForModules(guild.modules, guild.disabledCommandRoots).filter((c) => !catFilter || c.category.toLowerCase().includes(catFilter));
       return {
         ok: true,
         title: formatLocalizedString(bundle, fallback, 'commands.help_header'),
@@ -1216,7 +1240,7 @@ export async function executeSlashCommand(
           message: `Modules: ${Object.entries(guild.modules).map(([k, v]) => `${k}=${v}`).join(', ')}`,
         };
       }
-      if (!(modKey in guild.modules)) {
+      if (!Object.hasOwn(guild.modules, modKey)) {
         return {
           ok: false,
           title: 'Unknown Module',
@@ -1225,7 +1249,17 @@ export async function executeSlashCommand(
       }
       const boolArg = getBoolArg(ctx.args, 'enabled');
       const nextEnabled = boolArg !== undefined ? boolArg : !guild.modules[modKey];
-      guild.modules[modKey] = nextEnabled;
+      const change = planGuildModuleChange(guild.modules, { [modKey]: nextEnabled });
+      if (change.missing.length || change.enabledDependents.length) {
+        return {
+          ok: false,
+          title: 'Module dependency',
+          message: change.missing.length
+            ? `Enable the required module first: ${change.missing.join(', ')}.`
+            : `Confirm disabling dependent modules in the dashboard: ${change.enabledDependents.join(', ')}.`,
+        };
+      }
+      guild.modules = change.modules;
       await ctx.db.saveGuild(guild);
       return {
         ok: true,
@@ -2169,4 +2203,4 @@ async function createModerationCase(
     data: { caseId, discordExecutionStatus },
   };
 }
-import { moduleForCommand } from '../../../../packages/shared/src/guild-modules.ts';
+import { moduleForCommand, planGuildModuleChange, type BuiltInCommandOption } from '../../../../packages/shared/src/guild-modules.ts';

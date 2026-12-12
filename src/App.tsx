@@ -33,7 +33,6 @@ import type {
   AuthUserSession,
   AutoModConfig,
   ClanRankName,
-  GuildModulesConfig,
   GuildState,
   ModerationActionType,
   RoleCategory,
@@ -45,6 +44,7 @@ import { PrivacyDeletionView } from './components/PrivacyDeletionView';
 import { apiRequest } from './lib/api';
 import { moduleForNavigation } from '../packages/shared/src/guild-modules';
 import { useLocale } from './lib/LocaleProvider';
+import type { BuiltInCommandOption, GuildFeaturePatch } from '../packages/shared/src/guild-modules';
 import type { CommandDesc } from './components/views/CommandsView';
 import { StatusPill } from './components/ui/DashboardPrimitives';
 import guildCrestUrl from './assets/images/Icon.jpg';
@@ -104,6 +104,7 @@ interface GuildStateResponse {
   canManageRolePolicy?: boolean;
   languageCompleteness: Record<string, CompletenessReport>;
   commands: CommandDesc[];
+  commandCatalogue: BuiltInCommandOption[];
   botStatus: {
     connected: boolean;
     mode: 'live_gateway' | 'standby_no_token';
@@ -856,9 +857,10 @@ export default function App() {
                 <SettingsView
                   key={guildId}
                   guild={data.guild}
+                  commandCatalogue={data.commandCatalogue ?? []}
                   canManageRolePolicy={data.canManageRolePolicy === true}
                   databaseAdapter={health?.databaseAdapter ?? t('Unavailable')}
-                  onSaveSettings={async (patch: { modules?: GuildModulesConfig; rolePolicy?: GuildState['rolePolicy'] }) => {
+                  onSaveSettings={async (patch: GuildFeaturePatch) => {
                     await apiRequest(`/api/guild/${guildId}/settings`, {
                       method: 'PATCH',
                       token,

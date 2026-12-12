@@ -5,7 +5,7 @@ import { saveServerTemplateSchema } from './packages/shared/src/server-template.
 import { createDatabaseAdapter, GuildWriteConflict } from './packages/database/src/adapter.ts';
 import { createEmptyGuild } from './packages/database/src/empty-guild.ts';
 import { canRedeemSetupTicket, verifySetupTicket, type SetupTicket } from './packages/shared/src/setup-ticket.ts';
-import { guildModulePatchSchema } from './packages/shared/src/guild-modules.ts';
+import { guildModulePatchSchema, planGuildModuleChange } from './packages/shared/src/guild-modules.ts';
 import { isBotAvailableForGuild, isVerifiedPublication } from './packages/shared/src/bot-control.ts';
 import { hasCompleteLanguageChannels } from './packages/shared/src/language-channel-result.ts';
 import {
@@ -69,7 +69,7 @@ import {
   ticketMessageSchema,
   translationUpdateSchema,
 } from './packages/shared/src/validation.ts';
-import { commandsForModules } from './apps/bot/src/commands/registry.ts';
+import { builtInCommandCatalogue, commandsForModules, configurableCommandRoots } from './apps/bot/src/commands/registry.ts';
 import { RuleBasedAutoModEngine } from './apps/bot/src/services/automod.ts';
 import {
   applyRulesVerificationReaction,
@@ -925,7 +925,8 @@ async function bootstrap() {
       guild,
       languageCompleteness,
       canManageRolePolicy: (await fetchLiveDiscordGuildAccess(guild.guildId, req.sessionUser!.userId))?.owner === true,
-      commands: commandsForModules(guild.modules),
+      commands: commandsForModules(guild.modules, guild.disabledCommandRoots),
+      commandCatalogue: builtInCommandCatalogue,
       botStatus: await getPublicBotRuntimeStatus(),
     });
   });
@@ -2655,7 +2656,30 @@ async function bootstrap() {
         res.status(400).json({ error: 'Module settings must contain only known boolean flags.' });
         return;
       }
-      guild.modules = { ...guild.modules, ...modules.data };
+      const change = planGuildModuleChange(guild.modules, modules.data);
+      if (change.missing.length) {
+        res.status(409).json({ error: 'Enable the required modules first.', modules: change.missing });
+        return;
+      }
+      const confirmed: unknown = req.body.confirmedDependents;
+      if (change.enabledDependents.length && (!Array.isArray(confirmed) ||
+          confirmed.length !== change.enabledDependents.length ||
+          !change.enabledDependents.every(id => confirmed.includes(id)))) {
+        res.status(409).json({ error: 'Confirm disabling the dependent modules first.', modules: change.enabledDependents });
+        return;
+      }
+      guild.modules = change.modules;
+    }
+    if (req.body?.command !== undefined) {
+      const { root, enabled } = req.body.command ?? {};
+      if (typeof root !== 'string' || typeof enabled !== 'boolean' || !configurableCommandRoots.includes(root)) {
+        res.status(400).json({ error: 'Select only configurable built-in commands.' });
+        return;
+      }
+      const disabled = new Set(guild.disabledCommandRoots);
+      if (enabled) disabled.delete(root);
+      else disabled.add(root);
+      guild.disabledCommandRoots = [...disabled].sort();
     }
     if (req.body?.onboarding && typeof req.body.onboarding === 'object') {
       guild.onboarding = { ...guild.onboarding, ...req.body.onboarding };
@@ -2670,7 +2694,7 @@ async function bootstrap() {
       'config_change',
       guild.guildId,
       'Guild Settings',
-      'Updated guild module, onboarding, or progression settings.',
+      'Updated guild feature or server settings.',
     );
     res.json({ guild });
   });
