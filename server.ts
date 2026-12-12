@@ -256,10 +256,14 @@ async function bootstrap() {
     }
     return stored;
   };
-  const getPublicBotRuntimeStatus = async () => {
-    const { connected, mode, botTag, guildCount, lastError, startedAt, updatedAt } =
-      await getBotRuntimeStatus();
-    return { connected, mode, botTag, guildCount, lastError, startedAt, updatedAt };
+  const getScopedBotRuntimeStatus = async (guildId: string) => {
+    const { connected, mode, botTag, startedAt, updatedAt, guildIds } = await getBotRuntimeStatus();
+    const inGuild = guildIds.includes(guildId);
+    return {
+      connected: connected && inGuild, mode, botTag: inGuild ? botTag : null,
+      guildCount: inGuild ? 1 : 0, lastError: connected && inGuild ? null : 'Bot unavailable for this guild.',
+      startedAt: inGuild ? startedAt : null, updatedAt,
+    };
   };
   const dispatchBotCommand = async <T extends BotControlOperation>(
     guildId: string,
@@ -534,16 +538,31 @@ async function bootstrap() {
     });
   }
 
-  // Health endpoint
+  app.get('/api/live', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true });
+  });
+
+  // One metadata read is sufficient to check that the database is reachable.
+  let previousReadiness: boolean | undefined;
   app.get('/api/health', async (_req, res) => {
-    const guildIds = await db.listGuildIds();
-    res.json({
-      ok: true,
-      service: 'ShadowSlayers Discord Bot',
-      databaseAdapter: db.driverName,
-      bot: await getPublicBotRuntimeStatus(),
-      guildCount: guildIds.length,
-      timestamp: new Date().toISOString(),
+    res.setHeader('Cache-Control', 'no-store');
+    let ready = false;
+    try {
+      await db.getAdminAuth();
+      ready = true;
+    } catch {
+      // Return a bounded status instead of exposing driver errors.
+    }
+    if (previousReadiness !== ready) {
+      console.info(JSON.stringify({
+        severity: ready ? 'INFO' : 'ERROR', event: 'api_readiness_changed',
+        ready, databaseAdapter: db.driverName,
+      }));
+      previousReadiness = ready;
+    }
+    res.status(ready ? 200 : 503).json({
+      ok: ready, databaseAdapter: db.driverName, timestamp: new Date().toISOString(),
     });
   });
 
@@ -932,7 +951,7 @@ async function bootstrap() {
       canManageRolePolicy: (await fetchLiveDiscordGuildAccess(guild.guildId, req.sessionUser!.userId))?.owner === true,
       commands: commandsForModules(guild.modules, guild.disabledCommandRoots),
       commandCatalogue: builtInCommandCatalogue,
-      botStatus: await getPublicBotRuntimeStatus(),
+      botStatus: await getScopedBotRuntimeStatus(guild.guildId),
     });
   });
 
@@ -2981,7 +3000,7 @@ async function bootstrap() {
   );
 
   const server = app.listen(env.port, '0.0.0.0', () => {
-    console.log(`[ShadowSlayers] Trusted API listening on http://0.0.0.0:${env.port} (adapter=${db.driverName})`);
+    console.info(JSON.stringify({ severity: 'INFO', event: 'api_listening', port: env.port, databaseAdapter: db.driverName }));
   });
 
   let shuttingDown = false;

@@ -22,5 +22,6 @@ RUN npm ci --omit=dev
 
 COPY --from=build /app/dist-api ./dist-api
 
+USER node
 EXPOSE 8080
 CMD ["npm", "run", "start:api"]
