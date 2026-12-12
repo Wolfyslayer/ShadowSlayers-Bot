@@ -133,11 +133,14 @@ Deploy `package.json`, `package-lock.json`, and the compiled `dist-bot/` directo
 - `DISCORD_CLIENT_ID`
 - `DISCORD_COMMAND_SCOPE=auto` (or `guild` / `global`)
 - `BOT_CONTROL_SECRET` (same 32+ character secret as the trusted API)
+- `DASHBOARD_URL` (the published HTTPS dashboard URL including its path, without query or fragment, for example `https://wolfyslayer.online/shadow-slayers/dashboard/` once that route is live)
 - `FIREBASE_PROJECT_ID`
 - `FIREBASE_CLIENT_EMAIL`
 - `FIREBASE_PRIVATE_KEY` (newlines may be entered as `\n`)
 
 Configure the same `BOT_CONTROL_SECRET` and Firebase project credentials on the API host. `DISCORD_GUILD_ID` is not required; the bot discovers installed guilds and registers commands in each guild.
+
+Deploy the matching API and dashboard before updating Lunafy for Phase 0.9. The bot's `/setup` sends a private link. Open it, select **Sign in with Discord** and authenticate with the account that ran the command. The API requires current management permission in that guild and redeems the five-minute ticket once. The existing additive template tool remains available as `/legacy-setup` for explicitly enabled legacy guilds.
 
 Lunafy installation and persistent startup commands:
 

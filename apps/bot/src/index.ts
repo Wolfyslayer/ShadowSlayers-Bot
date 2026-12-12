@@ -20,6 +20,7 @@ import {
 import type { DiscordCommandScope } from '../../../packages/config/src/env.ts';
 import { GuildWriteConflict, type DatabaseAdapter } from '../../../packages/database/src/adapter.ts';
 import { createEmptyGuild } from '../../../packages/database/src/empty-guild.ts';
+import { issueSetupTicket } from '../../../packages/shared/src/setup-ticket.ts';
 import { enumerateGuildMembers, GuildMemberSyncQueue, markMemberDeparted, synchronizeMemberProfile } from './services/member-sync.ts';
 import type { BotControlCommand, BotRuntimeSnapshot } from '../../../packages/shared/src/bot-control.ts';
 import {
@@ -131,7 +132,7 @@ export class ShadowSlayersBotClient {
     commandsRegisteredCount: 0,
   };
 
-  constructor(db: DatabaseAdapter, private readonly botControlSecret = '') {
+  constructor(db: DatabaseAdapter, private readonly botControlSecret = '', private readonly dashboardUrl?: string) {
     this.db = db;
   }
 
@@ -1400,6 +1401,35 @@ export class ShadowSlayersBotClient {
       if (!interaction.isChatInputCommand()) return;
 
       if (interaction.commandName === 'setup' && liveGuild) {
+        const permissions = interaction.memberPermissions;
+        if (!permissions || !qualifiesAsDiscordGuildManager({
+          id: guildId, name: liveGuild.name, owner: liveGuild.ownerId === interaction.user.id,
+          permissions: permissions.bitfield.toString(),
+        })) {
+          await interaction.reply({ ephemeral: true, content: 'You need Manage Server permission to open setup.' });
+          return;
+        }
+        try {
+          const dashboard = new URL(this.dashboardUrl ?? '');
+          if (dashboard.protocol !== 'https:' || dashboard.username || dashboard.password || dashboard.search || dashboard.hash) {
+            throw new Error('Invalid dashboard URL.');
+          }
+          dashboard.hash = new URLSearchParams({
+            setup: issueSetupTicket(guildId, interaction.user.id, this.botControlSecret),
+          }).toString();
+          const button = new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Open dashboard').setURL(dashboard.href);
+          await interaction.reply({
+            ephemeral: true,
+            content: 'Sign in with the same Discord account to open this server in the dashboard. The link expires in five minutes.',
+            components: [new ActionRowBuilder<ButtonBuilder>().addComponents(button)],
+          });
+        } catch {
+          if (!interaction.replied) await interaction.reply({ ephemeral: true, content: 'Dashboard setup is unavailable. Contact the bot administrator.' });
+        }
+        return;
+      }
+
+      if (interaction.commandName === 'legacy-setup' && liveGuild) {
         const settings = (await this.db.getGuild(guildId))?.modules;
         if (!settings?.discovery || !settings.clan) {
           await interaction.reply({ ephemeral: true, content: 'Server discovery is disabled for this guild.' });
@@ -1530,5 +1560,5 @@ export class ShadowSlayersBotClient {
   }
 }
 import { executeMemberRoleChanges } from './services/member-role-changes.ts';
-import { allowsGuildRolePolicy, hasDiscordDashboardCapability } from '../../../packages/permissions/src/discord-guild-access.ts';
+import { allowsGuildRolePolicy, hasDiscordDashboardCapability, qualifiesAsDiscordGuildManager } from '../../../packages/permissions/src/discord-guild-access.ts';
 import type { PermissionCapability } from '../../../packages/permissions/src/hierarchy.ts';

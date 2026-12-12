@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Shield } from 'lucide-react';
 import type { AuthUserSession } from '../../packages/shared/src/types';
 import { apiRequest } from '../lib/api';
@@ -19,6 +19,14 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onPrivacyRe
   const { t } = useLocale();
   const [status, setStatus] = useState<AuthStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [setupTicket] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get('setup'));
+  const popupRef = useRef<Window | null>(null);
+
+  useEffect(() => {
+    if (setupTicket) {
+      window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+    }
+  }, [setupTicket]);
 
   useEffect(() => {
     apiRequest<AuthStatus>('/api/auth/status')
@@ -38,7 +46,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onPrivacyRe
     }
 
     const handleMessage = async (event: MessageEvent) => {
-      if (!allowedPopupOrigins.has(event.origin)) {
+      if (!popupRef.current || event.source !== popupRef.current || !allowedPopupOrigins.has(event.origin)) {
         return;
       }
       if (event.data?.type === 'OAUTH_AUTH_ERROR' && typeof event.data.error === 'string') {
@@ -62,13 +70,23 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onPrivacyRe
 
   const handleDiscordOAuth = async () => {
     setError(null);
+    if (popupRef.current && !popupRef.current.closed) {
+      popupRef.current.focus();
+      return;
+    }
+    const popup = window.open('about:blank', '_blank', 'width=540,height=720');
+    if (!popup) {
+      setError(t('Popup was blocked by the browser. Please allow popups to sign in with Discord.'));
+      return;
+    }
+    popupRef.current = popup;
     try {
-      const { url } = await apiRequest<{ url: string }>('/api/auth/discord/url');
-      const popup = window.open(url, 'discord_oauth', 'width=540,height=720');
-      if (!popup) {
-        setError(t('Popup was blocked by the browser. Please allow popups to sign in with Discord.'));
-      }
+      const { url } = await apiRequest<{ url: string }>('/api/auth/discord/url', setupTicket
+        ? { method: 'POST', body: { ticket: setupTicket } } : undefined);
+      popup.location.replace(url);
     } catch (err) {
+      popup.close();
+      popupRef.current = null;
       setError(err instanceof Error ? t(err.message) : t('Discord OAuth2 is unavailable'));
     }
   };

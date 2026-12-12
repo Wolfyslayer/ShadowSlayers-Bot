@@ -41,7 +41,7 @@ async function runBot(): Promise<void> {
   const scheduler = new PersistentTaskScheduler(db, undefined, (err) => {
     console.error('[ShadowSlayers] Scheduler tick failed:', err);
   });
-  const bot = new ShadowSlayersBotClient(db, env.botControlSecret);
+  const bot = new ShadowSlayersBotClient(db, env.botControlSecret, process.env.DASHBOARD_URL);
   let stopping = false;
 
   const shutdown = async (signal: string): Promise<void> => {
