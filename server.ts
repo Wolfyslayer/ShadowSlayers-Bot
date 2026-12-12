@@ -1,3 +1,4 @@
+import { automationLimit, automationRuleSchema } from './packages/shared/src/guild-automation.ts';
 import { portableTemplateSchema, templateLibraryLimit } from './packages/shared/src/template-library.ts';
 import { customCommandLimit, customCommandName, customCommandSchema, renderCustomCommand } from './packages/shared/src/custom-command.ts';
 import { issueCommandPreview, verifyCommandPreview } from './packages/shared/src/custom-command-publication.ts';
@@ -2563,6 +2564,74 @@ async function bootstrap() {
   });
 
   // Settings & Modules
+  app.get('/api/guild/:guildId/reusable-automations', requireAuth('settings.manage', 'community'), async (req, res) => {
+    const guild = await db.getGuild(req.params.guildId);
+    if (!guild) {
+      res.status(404).json({ error: 'Guild not found' });
+      return;
+    }
+    res.json({ rules: guild.automationRules ?? [], runs: await db.getAutomationRuns?.(guild.guildId) ?? [] });
+  });
+
+  app.put('/api/guild/:guildId/reusable-automations', requireAuth('settings.manage', 'community'), async (req: AuthenticatedRequest, res) => {
+    const parsed = automationRuleSchema.safeParse(req.body?.rule);
+    const { id, expectedRevision } = req.body ?? {};
+    if (!parsed.success || (id !== null && (typeof id !== 'string' || !safeIdSchema.safeParse(id).success))) {
+      res.status(400).json({ error: 'Invalid automation rule.', issues: parsed.error?.issues });
+      return;
+    }
+    const guild = await db.getGuild(req.params.guildId);
+    if (!guild?.modules.community) {
+      res.status(403).json({ error: 'The Community module must be enabled.' });
+      return;
+    }
+    const rules = guild.automationRules ?? [];
+    const current = rules.find(rule => rule.id === id);
+    if ((id !== null && !current) || (current?.revision ?? null) !== expectedRevision ||
+        (!current && rules.length >= automationLimit) ||
+        rules.some(rule => rule.id !== id && rule.name.toLowerCase() === parsed.data.name.toLowerCase())) {
+      res.status(409).json({ error: 'The rule changed, its name is already in use, or the rule limit was reached.' });
+      return;
+    }
+
+    if (parsed.data.enabled) {
+      try {
+        const owner = await fetchLiveDiscordGuildAccess(guild.guildId, req.sessionUser!.userId, true);
+        if (!owner?.owner) {
+          res.status(403).json({ error: 'Only the Discord server owner may enable automation rules.' });
+          return;
+        }
+        const response = await fetch(`https://discord.com/api/v10/guilds/${guild.guildId}/channels`, {
+          headers: { Authorization: `Bot ${env.discordBotToken}` }, signal: AbortSignal.timeout(6000),
+        });
+        if (!response.ok) throw new Error('Discord channel validation failed.');
+        const channels = await response.json() as { id: string; type: number }[];
+        const ids = new Set(channels.filter(channel => channel.type === 0 || channel.type === 5).map(channel => channel.id));
+        const { trigger, action } = parsed.data;
+        if (!ids.has(action.channelId) || (trigger.type === 'message_equals' && !ids.has(trigger.channelId))) {
+          res.status(400).json({ error: 'Choose text channels from this server.' });
+          return;
+        }
+      } catch {
+        res.status(503).json({ error: 'Could not verify automation channels with Discord.' });
+        return;
+      }
+    }
+
+    const rule = { ...parsed.data, id: current?.id ?? crypto.randomUUID(), revision: crypto.randomUUID() };
+    guild.automationRules = [...rules.filter(item => item.id !== rule.id), rule];
+    try {
+      await db.saveGuild(guild);
+    } catch (error) {
+      if (!(error instanceof GuildWriteConflict)) throw error;
+      res.status(409).json({ error: 'The guild changed. Reload the rule before saving.' });
+      return;
+    }
+    await recordDashboardAudit(guild.guildId, req.sessionUser!, 'config_change', rule.id, rule.name,
+      'Saved a server automation rule.', { enabled: rule.enabled, trigger: rule.trigger.type });
+    res.json({ rule });
+  });
+
   app.get('/api/guild/:guildId/template-library', requireAuth('settings.manage'), async (req, res) => {
     const guild = await db.getGuild(req.params.guildId);
     if (!guild) {

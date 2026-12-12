@@ -58,3 +58,8 @@ test('custom command drafts, previews and publications use the server settings c
     ));
   }
 });
+
+test('library and automation writes require current guild settings permission', () => {
+  assert.ok(server.includes("app.post('/api/guild/:guildId/template-library', requireAuth('settings.manage')"));
+  assert.ok(server.includes("app.put('/api/guild/:guildId/reusable-automations', requireAuth('settings.manage', 'community')"));
+});

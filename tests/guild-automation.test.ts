@@ -27,3 +27,36 @@ test('automation history guards duplicate events and rule and guild rate budgets
   const recent = Array.from({ length: 6 }, (_, index) => ({ ...run, id: String(index), ruleId: String(index) }));
   assert.equal(insertAutomationRun(recent, { ...run, startedAt: 200_001 }), null);
 });
+
+test('Discord adapter sends only after a guild-scoped claim and suppresses mentions', async () => {
+  const { runGuildAutomations } = await import('../apps/bot/src/services/guild-automation.ts');
+  const { createEmptyGuild } = await import('../packages/database/src/empty-guild.ts');
+  const { ChannelType } = await import('discord.js');
+  const state = createEmptyGuild('guild-a', 'Guild A');
+  state.modules.community = true;
+  state.automationRules = [{ ...rule, id: 'help-rule', revision: 'version' }];
+  const payloads: unknown[] = [];
+  let claimed = false;
+  const outcomes: string[] = [];
+  const db = {
+    reserveAutomationRun: async (guildId: string) => {
+      assert.equal(guildId, 'guild-a');
+      if (claimed) return false;
+      claimed = true;
+      return true;
+    },
+    finishAutomationRun: async (_guild: string, _key: string, status: string) => { outcomes.push(status); },
+  } as unknown as import('../packages/database/src/adapter.ts').DatabaseAdapter;
+  const guild = { id: 'guild-a', channels: { fetch: async (id: string) => {
+    assert.equal(id, channelId);
+    return { type: ChannelType.GuildText, send: async (payload: unknown) => { payloads.push(payload); } };
+  } } } as unknown as import('discord.js').Guild;
+  const event = { type: 'message_equals', source: 'human', occurredAt: Date.now(), key: 'event', channelId, text: 'help' } as const;
+
+  await runGuildAutomations(db, guild, { ...state, guildId: 'other' }, event);
+  assert.equal(claimed, false);
+  await runGuildAutomations(db, guild, state, event);
+  await runGuildAutomations(db, guild, state, event);
+  assert.deepEqual(payloads, [{ content: 'Ask a moderator', allowedMentions: { parse: [] } }]);
+  assert.deepEqual(outcomes, ['sent']);
+});

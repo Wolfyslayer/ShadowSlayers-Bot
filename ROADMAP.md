@@ -124,10 +124,10 @@ Status is based on repository inspection, not assumptions from UI labels. “Exi
 - **Acceptance:** custom commands are guild-scoped, validated, auditable and cannot execute arbitrary code.
 
 ### Phase 1.3 – Template library and reusable automation
-- **Status:** portable library format and opt-in starter structures are implemented. The guild-scoped dashboard library can save, duplicate, import and export templates, and load starters into the editor. Automation rules support human member join and exact messages, with one allowlisted message action. Bot execution claims are guild-scoped, deduplicated and rate-limited with bounded execution history. Dashboard rule controls and verification are pending.
+- **Status:** portable library format and opt-in starter structures are implemented. The guild-scoped dashboard library can save, duplicate, import and export templates, and load starters into the editor. Automation rules support human member join and exact messages, with one allowlisted message action. Bot execution claims are guild-scoped, deduplicated and rate-limited with bounded execution history. The dashboard saves rules and displays bounded execution history. Live acceptance is tracked in Phase 1.5.
 - [x] Save, duplicate, import and export user-created templates.
 - [x] Offer optional starter templates (Gaming, Community, Clan/Guild, Support); never auto-apply them.
-- [ ] Add safe automation builder for supported triggers/actions with execution history and loop protection.
+- [x] Add safe automation builder for supported triggers/actions with execution history and loop protection.
 - [x] Ensure templates contain configuration only, never another guild's live user data or secrets.
 - **Acceptance:** templates can be reused across guilds without cross-guild data leakage.
 
@@ -140,6 +140,7 @@ Status is based on repository inspection, not assumptions from UI labels. “Exi
 - **Acceptance:** documented threat model, tested recovery and no known cross-guild access path.
 
 ### Phase 1.5 – Final end-to-end QA and release
+- [ ] Verify Phase 1.3 across two live guilds. Export a configured template from one, import it into the other, inspect the JSON for guild-specific data, and verify starters only load into the editor. Enable an exact-message and a member-join rule as owner, inspect sent and failed results, and exercise duplicate events, cross-guild channel rejection, bot/webhook loop protection and disablement.
 - [ ] Verify Phase 1.2 in two live guilds. Create the same name with different text/embed responses, test HTTPS links and mention suppression, publish and exercise channel, role and permission denial, then edit and unpublish. Test a safe self-role grant/revoke as an authorized actor and verify audit records and denial for a privileged role.
 - [ ] Verify Phase 1.1 across two live guilds. Toggle a module and one of its command roots in one guild only, verify Discord registration and stale interaction denial, then confirm dependency cancellation and the explicit cascade. New guilds must have no legacy module enabled.
 - [ ] Verify Phase 1.0 in a disposable Discord server. Save an empty-first draft with roles, a category, text and voice channels, inherited and explicit permission overwrites, and an enabled module channel. Compare the preview with the actual resources, retry after a partial failure, and verify a conflicting existing resource stays intact. Repeat with a second guild to verify isolation.

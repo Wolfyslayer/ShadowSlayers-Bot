@@ -59,7 +59,7 @@ export function TemplateLibrary({ guildId, token, template, onLoad, disabled }: 
 
   function download(entry: LibraryTemplate) {
     const portable = exportLibraryTemplate(entry);
-    const url = URL.createObjectURL(new Blob([JSON.stringify(portable, null, 2)], { type: 'application/json' }));
+    const url = URL.createObjectURL(new Blob([JSON.stringify(portable)], { type: 'application/json' }));
     const anchor = document.createElement('a');
     anchor.href = url;
     anchor.download = 'server-template.json';
