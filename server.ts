@@ -1,7 +1,8 @@
 import crypto from 'crypto';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { loadEnv } from './packages/config/src/env.ts';
-import { createDatabaseAdapter } from './packages/database/src/adapter.ts';
+import { saveServerTemplateSchema } from './packages/shared/src/server-template.ts';
+import { createDatabaseAdapter, GuildWriteConflict } from './packages/database/src/adapter.ts';
 import { createEmptyGuild } from './packages/database/src/empty-guild.ts';
 import { canRedeemSetupTicket, verifySetupTicket, type SetupTicket } from './packages/shared/src/setup-ticket.ts';
 import { guildModulePatchSchema } from './packages/shared/src/guild-modules.ts';
@@ -2558,6 +2559,42 @@ async function bootstrap() {
   });
 
   // Settings & Modules
+  app.get('/api/guild/:guildId/server-template', requireAuth('settings.manage'), async (req, res) => {
+    const guild = await db.getGuild(req.params.guildId);
+    if (!guild) {
+      res.status(404).json({ error: 'Guild not found' });
+      return;
+    }
+    res.json({ draft: guild.serverTemplateDraft ?? null });
+  });
+
+  app.put('/api/guild/:guildId/server-template', requireAuth('settings.manage'), async (req, res) => {
+    const parsed = saveServerTemplateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid server template draft.', issues: parsed.error.issues });
+      return;
+    }
+    const guild = await db.getGuild(req.params.guildId);
+    if (!guild) {
+      res.status(404).json({ error: 'Guild not found' });
+      return;
+    }
+    if ((guild.serverTemplateDraft?.revision ?? null) !== parsed.data.expectedRevision) {
+      res.status(409).json({ error: 'The template changed. Reload the draft before saving.' });
+      return;
+    }
+    const draft = { revision: crypto.randomUUID(), template: parsed.data.template };
+    guild.serverTemplateDraft = draft;
+    try {
+      await db.saveGuild(guild);
+    } catch (error) {
+      if (!(error instanceof GuildWriteConflict)) throw error;
+      res.status(409).json({ error: 'The server configuration changed. Reload the draft before saving.' });
+      return;
+    }
+    res.json({ draft });
+  });
+
   app.patch('/api/guild/:guildId/settings', requireAuth('settings.manage'), async (req: AuthenticatedRequest, res) => {
     const guild = await db.getGuild(req.params.guildId);
     if (!guild) {

@@ -96,7 +96,7 @@ Status is based on repository inspection, not assumptions from UI labels. “Exi
 - **Tests:** ticket expiry/replay, wrong user, wrong guild, permission revocation and fragment-link round trip. Live popup behavior is part of Phase 1.5.
 
 ### Phase 1.0 – Empty-first Server Template Maker
-- **Status:** implementing the empty-first template editor. Shared validation covers resource definitions and scoped references. Editor, persistence, preview and live execution are pending.
+- **Status:** implementing the empty-first template editor. Shared validation covers resource definitions and scoped references. A server manager can load and save one versioned draft per guild through the API. Concurrent updates return a conflict. Editor, preview and live execution are pending.
 - [ ] Create a visual server structure editor for categories, text channels, voice channels and descriptions.
 - [ ] Create/configure roles and permission overwrites with safe previews.
 - [ ] Allow channel selection for welcome, logs, moderation, tickets and other enabled modules.

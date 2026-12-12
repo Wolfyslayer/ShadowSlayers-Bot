@@ -614,3 +614,23 @@ test('Database factory supports platform credentials and rejects missing project
     /DATABASE_ADAPTER="supabase" is not implemented in this runtime/,
   );
 });
+
+test('Firestore server template drafts stay guild-scoped and resist stale saves', async () => {
+  const { client } = createInMemoryFirestoreClient();
+  const first = new FirestoreDatabaseAdapter({ client, defaultGuildId: 'draft-guild' });
+  const second = new FirestoreDatabaseAdapter({ client, defaultGuildId: 'other-guild' });
+  await first.init();
+  await second.init();
+  const draftGuild = await first.getGuild('draft-guild');
+  const staleGuild = await second.getGuild('draft-guild');
+  assert.ok(draftGuild && staleGuild);
+  assert.equal(draftGuild.serverTemplateDraft, undefined);
+  draftGuild.serverTemplateDraft = {
+    revision: 'd2a99655-6b69-4f4a-9b87-061bdc7307a5',
+    template: { version: 1, roles: [], channels: [] },
+  };
+  await first.saveGuild(draftGuild);
+  await assert.rejects(second.saveGuild(staleGuild), { name: 'GuildWriteConflict' });
+  assert.deepEqual((await second.getGuild('draft-guild'))?.serverTemplateDraft, draftGuild.serverTemplateDraft);
+  assert.equal((await second.getGuild('other-guild'))?.serverTemplateDraft, undefined);
+});

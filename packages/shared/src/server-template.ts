@@ -63,3 +63,16 @@ export const serverTemplateSchema = z.strictObject({
 });
 
 export type ServerTemplate = z.infer<typeof serverTemplateSchema>;
+
+export const saveServerTemplateSchema = z.strictObject({
+  expectedRevision: z.uuid().nullable(),
+  template: serverTemplateSchema,
+}).refine(({ template }) => new TextEncoder().encode(JSON.stringify(template)).length <= 64 * 1024, {
+  path: ['template'],
+  message: 'Template exceeds the 64 KiB draft size limit.',
+});
+
+export interface ServerTemplateDraft {
+  revision: string;
+  template: ServerTemplate;
+}
