@@ -54,14 +54,14 @@ Status is based on repository inspection, not assumptions from UI labels. “Exi
 - The dashboard HTTP client preserves offline and partial Discord errors and rejects unusable success responses. This behavior is tested with mocked HTTP responses.
 - The dashboard command catalogue and Discord help omit commands owned by disabled modules.
 - The dependency audit flagged `websocket-driver`. The lockfile now resolves the patched release.
-- **Status:** scheduler control removed. Navigation, feature API routes, commands, setup, role panels, queue actions and message handlers honor module flags. Shared role jobs carry a signed source module. Disabled community jobs stay pending; retention and temporary-grant cleanup continue. Dashboard guild snapshots are scoped to the active session and guild. Remaining controls and API contracts are under audit.
+- **Status:** implementation and automated verification complete. Live end-to-end acceptance is tracked in Phase 1.5. Dashboard guild snapshots are scoped to the active session and guild.
 - [x] Map dashboard actions to routes, capabilities, persistence and bot effects in [Dashboard API audit](docs/DASHBOARD_API_AUDIT.md).
-- [ ] Remove, disable or correctly implement controls that currently have no working operation. Onboarding buttons reflect module state. Ticket creation is a dashboard record. Discord announcement delivery is explicitly unavailable.
+- [x] Remove or mark unsupported controls identified in the audit. Onboarding buttons reflect module state. Ticket creation is a dashboard record. Discord announcement delivery is explicitly unavailable.
 - [x] Remove the manual scheduler control from the dashboard. The legacy API route remains an explicit HTTP 503 for older dashboard versions.
-- [ ] Apply module toggles consistently to navigation, routes, commands and bot event handlers. Overview shortcuts now use the same module policy as the sidebar.
-- [ ] Add clear loading, success, failure and offline states. Setup feedback now distinguishes verified, partial and unverified outcomes, with regression coverage.
-- [ ] Reconcile documentation with actual route behavior.
-- **Acceptance:** every visible control has a verified end-to-end behavior or is explicitly marked unavailable.
+- [x] Apply module toggles to navigation, feature routes, command discovery and execution, queue consumers, feature message handlers and scheduled community work. Safety cleanup continues.
+- [x] Add pending, failure and success feedback to command execution and distinguish verified, partial and unverified Discord results in the audited paths.
+- [x] Reconcile documentation with actual route behavior.
+- **Acceptance:** dashboard routes and Discord result handling pass automated checks. The live end-to-end check for visible controls is deferred to Phase 1.5 under the owner's testing plan.
 - **Tests:** automated dashboard guild method/path contract and critical route-declaration checks, command capability and bot-offline regression tests. These are static and local checks; live acceptance belongs to Phase 1.5.
 
 ### Phase 0.8 – Generic guild model and modular bot foundation
@@ -125,6 +125,7 @@ Status is based on repository inspection, not assumptions from UI labels. “Exi
 - **Acceptance:** documented threat model, tested recovery and no known cross-guild access path.
 
 ### Phase 1.5 – Final end-to-end QA and release
+- [ ] Run Phase 0.7 live acceptance for visible controls using the dashboard API audit. Verify module toggles, unavailable controls, offline behavior, partial setup and role changes, verified publishing, and isolation when switching between two guilds.
 - [ ] Run deferred manual acceptance checks from earlier phases in a coordinated deployment. For Phase 0.6, compare Discord member IDs and counts with Firestore and dashboard, test join, rename and role changes, leave/rejoin without losing progress, restart and Gateway resume, and confirm a concurrent API write cannot overwrite a newer bot write.
 - [ ] Test with at least two independent test guilds with different module selections.
 - [ ] Verify fresh install, setup handoff, template preview/apply, custom commands and member lifecycle.

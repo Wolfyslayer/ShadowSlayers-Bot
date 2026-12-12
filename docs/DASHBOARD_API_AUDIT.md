@@ -28,4 +28,4 @@ Guild routes below are relative to `/api/guild/:guildId`. They verify Discord ac
 
 Session actions use Discord OAuth and `/api/auth/guilds`. The privacy view uses a purpose-specific OAuth token and the self-deletion endpoint. Navigation, search, filtering and locale selection are local UI actions. The automatic scheduler belongs to the bot, and the dashboard no longer offers a manual tick.
 
-The table describes code paths and does not certify live Discord behavior. Phase 1.5 owns live acceptance. Before updating the bot, deploy the matching API so shared role jobs include their signed source module.
+The table describes code paths. Automated checks cover method and path matching, command capabilities, disabled modules, offline dispatch, partial setup and role results, publication receipts, and HTTP feedback. Phase 1.5 owns live acceptance for the complete dashboard. Before updating the bot, deploy the matching API so shared role jobs include their signed source module.
