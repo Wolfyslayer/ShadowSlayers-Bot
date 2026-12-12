@@ -63,6 +63,7 @@ const RecruitmentView = lazy(() => import('./components/views/RecruitmentView').
 const CommunityView = lazy(() => import('./components/views/CommunityView').then((module) => ({ default: module.CommunityView })));
 const ClanView = lazy(() => import('./components/views/ClanView').then((module) => ({ default: module.ClanView })));
 const CommandsView = lazy(() => import('./components/views/CommandsView').then((module) => ({ default: module.CommandsView })));
+const ServerTemplateView = lazy(() => import('./components/views/ServerTemplateView').then(module => ({ default: module.ServerTemplateView })));
 const SettingsView = lazy(() => import('./components/views/SettingsView').then((module) => ({ default: module.SettingsView })));
 
 const PRIMARY_NAV = [
@@ -81,6 +82,7 @@ const PRIMARY_NAV = [
 ];
 
 const GUILD_TOOLS_NAV = [
+  { id: 'server-template', label: 'Server template', icon: Server },
   { id: 'languages', label: 'Languages', icon: Globe },
   { id: 'recruitment', label: 'Recruitment', icon: UserPlus },
   { id: 'community', label: 'Community', icon: Activity },
@@ -844,6 +846,10 @@ export default function App() {
                     return res.result;
                   }}
                 />
+              )}
+
+              {activeTab === 'server-template' && (
+                <ServerTemplateView key={guildId} guildId={guildId} token={token} />
               )}
 
               {activeTab === 'settings' && (

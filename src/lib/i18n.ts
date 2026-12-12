@@ -3,6 +3,20 @@ export type DashboardLocale = 'en' | 'sv';
 type TranslationValues = Record<string, string | number>;
 
 const sv: Record<string, string> = {
+  'Server template': 'Servermall',
+  'Name': 'Namn',
+  'Text channel': 'Textkanal',
+  'Voice channel': 'Röstkanal',
+  'Add category': 'Lägg till kategori',
+  'Add text channel': 'Lägg till textkanal',
+  'Add voice channel': 'Lägg till röstkanal',
+  'No category': 'Ingen kategori',
+  'Untitled category': 'Namnlös kategori',
+  'Channel topic': 'Kanalbeskrivning',
+  'Remove from draft': 'Ta bort från utkastet',
+  'Save template draft': 'Spara mallutkast',
+  'Template draft saved': 'Mallutkastet sparades',
+  'Unable to save template draft': 'Det gick inte att spara mallutkastet',
   Dashboard: 'Instrumentpanel',
   'Server Overview': 'Serveröversikt',
   Members: 'Medlemmar',
