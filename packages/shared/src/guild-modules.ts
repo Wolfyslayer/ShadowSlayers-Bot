@@ -29,7 +29,7 @@ export const GUILD_MODULES: Readonly<Record<ModuleId, ModuleManifest>> = {
   progression: { navigation: ['statistics'], commandCategories: [], dependencies: [] },
   recruitment: { navigation: ['recruitment'], commandCategories: ['Recruitment'], dependencies: [] },
   tickets: { navigation: ['tickets', 'support'], commandCategories: ['Support'], dependencies: [] },
-  community: { navigation: ['community'], commandCategories: ['Community'], commandRoots: ['custom-response'], dependencies: [] },
+  community: { navigation: ['community', 'reusable-automations'], commandCategories: ['Community'], commandRoots: ['custom-response'], dependencies: [] },
   clan: { navigation: ['clan'], commandCategories: ['Clan'], dependencies: [] },
   scheduler: { navigation: [], commandCategories: [], dependencies: ['community'] },
 };
@@ -54,7 +54,7 @@ const MODULE_RUNTIME: Record<ModuleId, ModuleRuntimeRequirements> = {
   progression: { intents: ['GuildMessages', 'MessageContent'], botPermissions: [], handlers: ['MessageCreate'], settingsFields: ['progression'] },
   recruitment: { intents: [], botPermissions: [], handlers: [], settingsFields: ['recruitmentForms'] },
   tickets: { intents: [], botPermissions: [], handlers: [], settingsFields: [] },
-  community: { intents: ['GuildMessages', 'MessageContent'], botPermissions: ['SendMessages'], handlers: ['MessageCreate', 'community scheduled tasks'], settingsFields: ['customResponses'] },
+  community: { intents: ['GuildMessages', 'MessageContent'], botPermissions: ['SendMessages'], handlers: ['MessageCreate', 'community scheduled tasks'], settingsFields: ['customResponses', 'automationRules'] },
   clan: { intents: ['Guilds', 'GuildMembers'], botPermissions: ['ManageRoles', 'ManageChannels'], handlers: ['guild.setup', 'setup:*', 'member.applyRoleChanges'], settingsFields: ['games', 'gamingClasses'] },
   scheduler: { intents: [], botPermissions: [], handlers: ['community scheduled tasks'], settingsFields: [] },
 };

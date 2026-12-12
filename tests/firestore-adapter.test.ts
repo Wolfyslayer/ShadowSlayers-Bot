@@ -654,3 +654,27 @@ test('template applications hold a guild-specific lease and a former holder cann
   await second.releaseTemplateApplication('draft-guild', 'second');
   assert.equal(await first.claimTemplateApplication('draft-guild', 'third', 'new', 601003), true);
 });
+
+test('automation claims are isolated by guild, shared across workers and bound to enabled rule revisions', async () => {
+  const { client } = createInMemoryFirestoreClient();
+  const first = new FirestoreDatabaseAdapter({ client, defaultGuildId: 'automation-a' });
+  const second = new FirestoreDatabaseAdapter({ client, defaultGuildId: 'automation-b' });
+  await first.init();
+  await second.init();
+  const guild = await first.getGuild('automation-a');
+  assert.ok(guild);
+  guild.modules.community = true;
+  guild.automationRules = [{
+    name: 'Welcome', enabled: true, id: 'rule', revision: 'new',
+    trigger: { type: 'member_join' },
+    action: { type: 'send_message', channelId: '123456789012345678', text: 'Hi' },
+  }];
+  await first.saveGuild(guild);
+  assert.equal(await first.reserveAutomationRun('automation-a', 'rule', 'old', 'event', 1000), false);
+  assert.equal(await first.reserveAutomationRun('automation-a', 'rule', 'new', 'event', 1000), true);
+  assert.equal(await second.reserveAutomationRun('automation-a', 'rule', 'new', 'event', 1001), false);
+  assert.equal(await second.reserveAutomationRun('automation-b', 'rule', 'new', 'event', 1001), false);
+  await second.finishAutomationRun('automation-a', 'event', 'sent');
+  assert.deepEqual((await first.getAutomationRuns('automation-a')).map(run => run.status), ['sent']);
+  assert.deepEqual(await second.getAutomationRuns('automation-b'), []);
+});

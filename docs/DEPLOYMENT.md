@@ -322,3 +322,23 @@ Discord mentions are suppressed. Explicit hyperlinks belong in the HTTPS button.
 
 No manual migration or new environment variable is required. The role action is
 optional and may require adding Manage Roles to the bot where it is used.
+
+### Phase 1.3 portable templates and reusable automations
+
+Publish the matching API and dashboard first, then update the Lunafy package
+from the same release. The library inside **Server template** saves up to
+eight portable templates per guild. Download or import the JSON from there.
+Loading a saved or starter template fills the editor. Save, preview and confirm
+through the ordinary template flow to make any Discord changes.
+
+Enable **Community** to see **Reusable automations**. Create a disabled rule
+for a member join or exact message in a text channel, choose a text channel for
+the bot response, and save it. Only the Discord server owner can save an enabled
+rule. The bot needs View Channel and Send Messages in the destination and the
+existing Gateway intents for the chosen trigger. Status is shown in **Execution
+history**. A run whose outcome is unconfirmed is not replayed automatically.
+Bots and webhooks cannot trigger rules. Limits are one send per rule and six per
+guild in a rolling minute, with up to 40 recent run records per guild.
+
+No manual migration or new environment variable is required. The Phase 1.5
+checklist records the deferred live multi-guild test.

@@ -1,3 +1,4 @@
+import type { AutomationRun } from '../../shared/src/guild-automation.ts';
 import fs from 'fs';
 import path from 'path';
 import type { FirebaseAdminConfig } from '../../config/src/env.ts';
@@ -29,6 +30,9 @@ export interface DatabaseAdapter {
   listGuildIds(): Promise<string[]>;
   getGuild(guildId: string): Promise<GuildState | null>;
   saveGuild(guild: GuildState): Promise<void>;
+  reserveAutomationRun?(guildId: string, ruleId: string, revision: string, executionId: string, now?: number): Promise<boolean>;
+  finishAutomationRun?(guildId: string, id: string, status: 'sent' | 'failed'): Promise<void>;
+  getAutomationRuns?(guildId: string): Promise<AutomationRun[]>;
   claimTemplateApplication?(guildId: string, commandId: string, revision: string, now?: number): Promise<boolean>;
   releaseTemplateApplication?(guildId: string, commandId: string): Promise<void>;
   redeemSetupNonce?(guildId: string, nonce: string, expiresAt: number, now?: number): Promise<boolean>;

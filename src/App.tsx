@@ -63,6 +63,7 @@ const RecruitmentView = lazy(() => import('./components/views/RecruitmentView').
 const CommunityView = lazy(() => import('./components/views/CommunityView').then((module) => ({ default: module.CommunityView })));
 const ClanView = lazy(() => import('./components/views/ClanView').then((module) => ({ default: module.ClanView })));
 const CommandsView = lazy(() => import('./components/views/CommandsView').then((module) => ({ default: module.CommandsView })));
+const GuildAutomationsView = lazy(() => import('./components/views/GuildAutomationsView').then(module => ({ default: module.GuildAutomationsView })));
 const CustomCommandsView = lazy(() => import('./components/views/CustomCommandsView').then(module => ({ default: module.CustomCommandsView })));
 const ServerTemplateView = lazy(() => import('./components/views/ServerTemplateView').then(module => ({ default: module.ServerTemplateView })));
 const SettingsView = lazy(() => import('./components/views/SettingsView').then((module) => ({ default: module.SettingsView })));
@@ -87,6 +88,7 @@ const GUILD_TOOLS_NAV = [
   { id: 'languages', label: 'Languages', icon: Globe },
   { id: 'recruitment', label: 'Recruitment', icon: UserPlus },
   { id: 'community', label: 'Community', icon: Activity },
+  { id: 'reusable-automations', label: 'Reusable automations', icon: Activity },
   { id: 'clan', label: 'Clan', icon: Swords },
   { id: 'commands', label: 'Commands', icon: Terminal },
   { id: 'custom-commands', label: 'Custom commands', icon: Terminal },
@@ -849,6 +851,11 @@ export default function App() {
                     return res.result;
                   }}
                 />
+              )}
+
+              {activeTab === 'reusable-automations' && (
+                <GuildAutomationsView key={guildId} guildId={guildId} token={token}
+                  discovery={data.guild.discovery} isOwner={data.canManageRolePolicy === true} />
               )}
 
               {activeTab === 'custom-commands' && <CustomCommandsView key={guildId} guildId={guildId} token={token} />}
