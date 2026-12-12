@@ -73,13 +73,13 @@ Status is based on repository inspection, not assumptions from UI labels. “Exi
 - Gateway slash commands use native Discord privileges. Live moderation revalidates the actor and checks the target's live Discord hierarchy before applying member actions.
 - Channel moderation also checks the actor's effective channel permissions and rejects unsupported channel operations.
 - Discovery can run without legacy templates. Additive legacy setup and rank inference require the clan module; membership verification uses the guild's configured role.
-- **Status:** strict module settings and independent defaults are in place. Dashboard navigation and commands use the shared catalog. The bot refreshes guild registration after module changes without re-uploading identical command lists. Runtime manifest metadata and generic authorization remain in progress.
-- [ ] Separate generic guild settings from legacy clan-rank, language-role and ShadowSlayers-specific assumptions.
-- [ ] Replace fixed clan-rank authorization with per-guild roles/capabilities and Discord permission checks.
-- [ ] Define module manifests: dependencies, required permissions/intents, settings schema, commands, event handlers and migrations.
-- [ ] Make modules independently enabled/disabled per guild; disabled modules must not expose commands, navigation or event side effects.
-- [ ] Keep one shared Gateway bot process serving many guilds with strict guild-data isolation.
-- [ ] Keep the runtime container-ready and configuration-driven for a future Google Cloud migration; do not migrate hosting now.
+- **Status:** implementation and automated verification complete. Live multi-guild and permissions acceptance is deferred to Phase 1.5.
+- [x] Isolate legacy clan-rank and ShadowSlayers setup behavior behind the clan module. Generic discovery uses live Discord data, and verification uses the guild's configured role.
+- [x] Use Discord permissions and owner-configured guild role restrictions for dashboard operations, bot commands and legacy setup. Keep rank-specific rules in the optional legacy workflows.
+- [x] Define module manifests with dependencies, Discord requirements, settings ownership and enablement schemas, command ownership, handler inventory and migration inventory.
+- [x] Apply module flags per guild to navigation, command lists and registration, feature execution and scheduled community work. Safety cleanup remains active.
+- [x] Keep one shared Gateway process. Cover role policy, setup confirmation and configuration isolation with automated checks.
+- [x] Build and check the API image in CI without changing hosting.
 - **Acceptance:** a clean guild can enable selected modules without receiving legacy roles, channels or permissions.
 - **Tests:** cross-guild isolation, module enable/disable, permission boundaries, startup and container build.
 
@@ -134,6 +134,7 @@ Status is based on repository inspection, not assumptions from UI labels. “Exi
 - **Acceptance:** documented threat model, tested recovery and no known cross-guild access path.
 
 ### Phase 1.5 – Final end-to-end QA and release
+- [ ] Run Phase 0.8 live acceptance on two Discord guilds. Verify that changing a module refreshes only the intended guild's commands, enabling generic discovery adds no legacy resources, role restrictions apply to dashboard and bot actions, and setup confirmation cannot cross guilds.
 - [ ] Run Phase 0.7 live acceptance for visible controls using the dashboard API audit. Verify module toggles, unavailable controls, offline behavior, partial setup and role changes, verified publishing, and isolation when switching between two guilds.
 - [ ] Run deferred manual acceptance checks from earlier phases in a coordinated deployment. For Phase 0.6, compare Discord member IDs and counts with Firestore and dashboard, test join, rename and role changes, leave/rejoin without losing progress, restart and Gateway resume, and confirm a concurrent API write cannot overwrite a newer bot write.
 - [ ] Test with at least two independent test guilds with different module selections.
