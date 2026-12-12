@@ -102,6 +102,20 @@ export const serverTemplateSchema = z.strictObject({
 
 export type ServerTemplate = z.infer<typeof serverTemplateSchema>;
 
+export function templateChannelOverwrites(template: ServerTemplate, channel: ServerTemplate['channels'][number]) {
+  const parent = template.channels.find(item => item.key === channel.parent);
+  const merged = new Map((parent?.overwrites ?? []).map(rule => [rule.role, rule]));
+  for (const rule of channel.overwrites) {
+    const inherited = merged.get(rule.role);
+    merged.set(rule.role, {
+      role: rule.role,
+      allow: [...new Set([...(inherited?.allow ?? []).filter(permission => !rule.deny.includes(permission)), ...rule.allow])],
+      deny: [...new Set([...(inherited?.deny ?? []).filter(permission => !rule.allow.includes(permission)), ...rule.deny])],
+    });
+  }
+  return [...merged.values()].filter(rule => rule.allow.length || rule.deny.length);
+}
+
 export const saveServerTemplateSchema = z.strictObject({
   expectedRevision: z.uuid().nullable(),
   template: serverTemplateSchema,

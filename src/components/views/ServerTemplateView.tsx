@@ -1,6 +1,6 @@
 import type { GuildModulesConfig } from '../../../packages/shared/src/types';
 import { useEffect, useState } from 'react';
-import { serverTemplateSchema, templateChannelModules, templatePermission, type TemplateChannelPurpose, type ServerTemplate, type ServerTemplateDraft, type ServerTemplatePreview, type ServerTemplateResult } from '../../../packages/shared/src/server-template';
+import { serverTemplateSchema, templateChannelModules, templateChannelOverwrites, templatePermission, type TemplateChannelPurpose, type ServerTemplate, type ServerTemplateDraft, type ServerTemplatePreview, type ServerTemplateResult } from '../../../packages/shared/src/server-template';
 import { apiRequest } from '../../lib/api';
 import { useLocale } from '../../lib/LocaleProvider';
 
@@ -285,7 +285,7 @@ export function ServerTemplateView({ guildId, token, modules }: { guildId: strin
                     <div className="text-sm">{entry.kind === 'role' ? t('Role') : kinds[entry.kind]}{parent ? ` · ${parent.name}` : ''}</div>
                     {channel?.topic && <p>{channel.topic}</p>}
                     {entry.kind === 'role' && role?.permissions.map(permission => t(permission)).join(', ')}
-                    {entry.kind !== 'role' && channel?.overwrites.map(rule => (
+                    {entry.kind !== 'role' && channel && templateChannelOverwrites(template, channel).map(rule => (
                       <p key={rule.role}>
                         {template.roles.find(item => item.key === rule.role)?.name ?? rule.role}
                         {rule.allow.length > 0 && ` · ${t('Allow')} ${rule.allow.map(permission => t(permission)).join(', ')}`}

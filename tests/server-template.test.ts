@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { serverTemplateSchema, templateChannelAssignments } from '../packages/shared/src/server-template.ts';
+import { serverTemplateSchema, templateChannelAssignments, templateChannelOverwrites } from '../packages/shared/src/server-template.ts';
 
 test('server templates accept an empty canvas and explicitly referenced categories and roles', () => {
   const empty = { version: 1, roles: [], channels: [] };
@@ -51,4 +51,23 @@ test('module channel assignments require enabled modules and text channels in th
   assert.equal(serverTemplateSchema.safeParse({
     ...template, channels: [{ ...template.channels[0], kind: 'voice' }],
   }).success, false);
+});
+
+test('a child channel inherits restrictions unless it explicitly replaces a permission', () => {
+  const template = serverTemplateSchema.parse({
+    version: 1, roles: [],
+    channels: [
+      {
+        key: 'secret', name: 'Secret', kind: 'category',
+        overwrites: [{ role: '@everyone', allow: [], deny: ['ViewChannel', 'SendMessages'] }],
+      },
+      {
+        key: 'updates', name: 'updates', kind: 'text', parent: 'secret',
+        overwrites: [{ role: '@everyone', allow: ['SendMessages'], deny: [] }],
+      },
+    ],
+  });
+  assert.deepEqual(templateChannelOverwrites(template, template.channels[1]), [
+    { role: '@everyone', allow: ['SendMessages'], deny: ['ViewChannel'] },
+  ]);
 });

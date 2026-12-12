@@ -634,3 +634,23 @@ test('Firestore server template drafts stay guild-scoped and resist stale saves'
   assert.deepEqual((await second.getGuild('draft-guild'))?.serverTemplateDraft, draftGuild.serverTemplateDraft);
   assert.equal((await second.getGuild('other-guild'))?.serverTemplateDraft, undefined);
 });
+
+test('template applications hold a guild-specific lease and a former holder cannot release a replacement', async () => {
+  const { client } = createInMemoryFirestoreClient();
+  const first = new FirestoreDatabaseAdapter({ client, defaultGuildId: 'draft-guild' });
+  const second = new FirestoreDatabaseAdapter({ client });
+  await first.init();
+  const guild = await first.getGuild('draft-guild');
+  assert.ok(guild);
+  guild.serverTemplateDraft = { revision: 'new', template: { version: 1, roles: [], channels: [] } };
+  await first.saveGuild(guild);
+
+  assert.equal(await first.claimTemplateApplication('draft-guild', 'initial', 'old', 1000), false);
+  assert.equal(await first.claimTemplateApplication('draft-guild', 'initial', 'new', 1000), true);
+  assert.equal(await second.claimTemplateApplication('draft-guild', 'second', 'new', 1001), false);
+  assert.equal(await second.claimTemplateApplication('draft-guild', 'second', 'new', 601001), true);
+  await first.releaseTemplateApplication('draft-guild', 'initial');
+  assert.equal(await first.claimTemplateApplication('draft-guild', 'third', 'new', 601002), false);
+  await second.releaseTemplateApplication('draft-guild', 'second');
+  assert.equal(await first.claimTemplateApplication('draft-guild', 'third', 'new', 601003), true);
+});

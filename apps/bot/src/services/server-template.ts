@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { ChannelType, OverwriteType, PermissionsBitField, type Guild } from 'discord.js';
-import type { ServerTemplateDraft, ServerTemplatePreview, ServerTemplateResult, TemplateChannelAssignment, TemplatePlanEntry } from '../../../../packages/shared/src/server-template.ts';
+import { templateChannelOverwrites, type ServerTemplateDraft, type ServerTemplatePreview, type ServerTemplateResult, type TemplateChannelAssignment, type TemplatePlanEntry } from '../../../../packages/shared/src/server-template.ts';
 
 const channelTypes = { category: ChannelType.GuildCategory, text: ChannelType.GuildText, voice: ChannelType.GuildVoice } as const;
 const permissions = (values: ConstructorParameters<typeof PermissionsBitField>[0]) => new PermissionsBitField(values).bitfield;
@@ -15,8 +15,8 @@ export interface TemplateInventory {
   }[];
 }
 
-function expectedOverwrites(channel: DraftChannel, guildId: string, ids: ReadonlyMap<string, string>) {
-  return channel.overwrites.map(rule => ({
+function expectedOverwrites(template: ServerTemplateDraft['template'], channel: DraftChannel, guildId: string, ids: ReadonlyMap<string, string>) {
+  return templateChannelOverwrites(template, channel).map(rule => ({
     id: rule.role === '@everyone' ? guildId : ids.get(rule.role),
     type: OverwriteType.Role,
     allow: permissions(rule.allow),
@@ -51,7 +51,7 @@ export function previewServerTemplate(draft: ServerTemplateDraft, inventory: Tem
     const matches = inventory.channels.filter(item => normalized(item.name) === normalized(channel.name));
     const existing = matches[0];
     const parentId = channel.parent ? channelIds.get(channel.parent) : null;
-    const overwrites = expectedOverwrites(channel, inventory.guildId, roleIds);
+    const overwrites = expectedOverwrites(template, channel, inventory.guildId, roleIds);
     const keep = matches.length === 1 && existing.name === channel.name && existing.type === channelTypes[channel.kind] &&
       existing.parentId === parentId && existing.topic === (channel.topic ?? '') &&
       existing.overwrites.length === overwrites.length &&
@@ -86,7 +86,7 @@ export async function readTemplateInventory(guild: Guild): Promise<TemplateInven
   };
 }
 
-export async function applyServerTemplate(guild: Guild, draft: ServerTemplateDraft, fingerprint: string, assignments: TemplateChannelAssignment[] = []): Promise<ServerTemplateResult> {
+export async function applyServerTemplate(guild: Guild, draft: ServerTemplateDraft, fingerprint: string, assignments: TemplateChannelAssignment[] = [], deadline = Infinity): Promise<ServerTemplateResult> {
   const preview = previewServerTemplate(draft, await readTemplateInventory(guild), assignments);
   if (preview.fingerprint !== fingerprint) return { status: 'stale', entries: [] };
   if (preview.entries.some(entry => entry.action === 'conflict')) return { status: 'conflict', entries: [] };
@@ -102,7 +102,8 @@ export async function applyServerTemplate(guild: Guild, draft: ServerTemplateDra
       entries.push({ key: entry.key, kind: entry.kind, status: 'kept', id: entry.id });
       continue;
     }
-    if (failed) {
+    if (failed || Date.now() >= deadline) {
+      failed = true;
       entries.push({ key: entry.key, kind: entry.kind, status: 'skipped' });
       continue;
     }
@@ -116,7 +117,7 @@ export async function applyServerTemplate(guild: Guild, draft: ServerTemplateDra
       } else {
         const channel = draft.template.channels.find(item => item.key === entry.key)!;
         const parent = channel.parent ? channels.get(channel.parent) : undefined;
-        const overwrites = expectedOverwrites(channel, guild.id, roles);
+        const overwrites = expectedOverwrites(draft.template, channel, guild.id, roles);
         if ((channel.parent && !parent) || overwrites.some(rule => !rule.id)) throw new Error('Unresolved resource.');
         id = (await guild.channels.create({
           name: channel.name, type: channelTypes[channel.kind], parent,

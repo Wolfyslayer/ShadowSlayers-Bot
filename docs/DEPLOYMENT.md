@@ -270,3 +270,22 @@ The Pages workflow has not yet been enabled in repository settings. The intended
 ## CI
 
 GitHub Actions uses Node.js 22 and `npm ci`. Independent bot and dashboard jobs build without live Discord/Firebase credentials. A separate quality job runs `npm test`, `npm run lint`, `npm run security:check`, and `npm audit --audit-level=high`.
+
+### Phase 1.0 server templates
+
+Deploy the matching API and dashboard first, then update the Lunafy package from
+the same release. Template previews and applications use the signed Firestore
+bot-control queue and require the connected bot. The bot and the actor need
+Manage Channels, Manage Roles, and all permissions included in the template.
+The dashboard also checks Manage Server and any configured role policy.
+
+Open **Server template**, build and save a draft, then select **Preview Discord
+changes**. Review resources, permission overwrites and module channel choices
+before confirming. A conflicting existing resource stays intact. If a change
+fails or Discord changes the plan, request a fresh preview before retrying.
+Exact matches are retained. The module channel choices are saved as guild-scoped
+Discord IDs. This phase does not add notification delivery to modules.
+
+No manual Firestore migration or new environment variable is required. The bot
+writes a short-lived application lease under the guild to prevent overlapping
+template applications. The ordinary Phase 1.5 checklist covers live verification.
