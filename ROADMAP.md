@@ -65,7 +65,7 @@ Status is based on repository inspection, not assumptions from UI labels. “Exi
 - **Tests:** automated dashboard guild method/path contract and critical route-declaration checks, command capability and bot-offline regression tests. These are static and local checks; live acceptance belongs to Phase 1.5.
 
 ### Phase 0.8 – Generic guild model and modular bot foundation
-- **Status:** guild module updates use a strict shared schema with isolated disabled defaults. The initial module catalog drives dashboard navigation and bot command categories. Runtime metadata, authorization and registration are still in progress.
+- **Status:** guild module updates use a strict shared schema with isolated disabled defaults. The module catalog drives dashboard navigation, bot command categories and guild registration payloads. Runtime metadata, authorization and automatic registration refresh remain in progress.
 - [ ] Separate generic guild settings from legacy clan-rank, language-role and ShadowSlayers-specific assumptions.
 - [ ] Replace fixed clan-rank authorization with per-guild roles/capabilities and Discord permission checks.
 - [ ] Define module manifests: dependencies, required permissions/intents, settings schema, commands, event handlers and migrations.

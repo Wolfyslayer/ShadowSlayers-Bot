@@ -40,7 +40,8 @@ import {
   type ServerDiscoverySnapshot,
 } from '../../../packages/shared/src/types.ts';
 import { LEGACY_ROLE_SPECS } from '../../../packages/shared/src/legacy-template.ts';
-import { buildDiscordSlashCommandsJson, executeSlashCommand, type DiscordCommandExecutor } from './commands/registry.ts';
+import { buildDiscordSlashCommandsJson, commandsForModules, executeSlashCommand, type DiscordCommandExecutor } from './commands/registry.ts';
+import { createDisabledModules } from '../../../packages/shared/src/guild-modules.ts';
 import { dispatchLiveSetupButton, handleLiveSlashSetup } from './commands/setup.ts';
 import { RuleBasedAutoModEngine } from './services/automod.ts';
 import {
@@ -1009,12 +1010,14 @@ export class ShadowSlayersBotClient {
     }
 
     const registration = (async () => {
+      const guild = await this.db.getGuild(guildId);
+      const payload = buildDiscordSlashCommandsJson(commandsForModules(guild?.modules ?? createDisabledModules()));
       const rest = new REST().setToken(botToken);
       await rest.put(Routes.applicationGuildCommands(clientId, guildId), {
-        body: buildDiscordSlashCommandsJson(),
+        body: payload,
       });
       this.status.commandsScope = 'guild';
-      this.status.commandsRegisteredCount = buildDiscordSlashCommandsJson().length;
+      this.status.commandsRegisteredCount = payload.length;
       console.log(`[ShadowSlayers] Registered slash commands for newly joined guild ${guildId}.`);
     })();
 
@@ -1034,13 +1037,13 @@ export class ShadowSlayersBotClient {
     commandScope: DiscordCommandScope = 'auto',
   ): Promise<void> {
     if (!clientId) return;
-    const payload = buildDiscordSlashCommandsJson();
+    const payload = buildDiscordSlashCommandsJson(commandsForModules(createDisabledModules()));
     const guildIds = this.client ? [...this.client.guilds.cache.keys()].sort() : [];
     const useGlobal = commandScope === 'global' || (commandScope === 'auto' && guildIds.length === 0);
     const hash = crypto.createHash('sha256')
       .update(JSON.stringify({ payload, guildIds: useGlobal ? [] : guildIds, useGlobal }))
       .digest('hex');
-    if (this.lastRegisteredCommandHash === hash) {
+    if (useGlobal && this.lastRegisteredCommandHash === hash) {
       return;
     }
 
@@ -1051,13 +1054,13 @@ export class ShadowSlayersBotClient {
       this.status.commandsScope = 'global';
     } else {
       for (const guildId of guildIds) {
-        await rest.put(Routes.applicationGuildCommands(clientId, guildId), { body: payload });
+        await this.registerSlashCommandsForGuild(botToken, clientId, guildId);
       }
       this.status.commandsScope = 'guild';
     }
 
     this.lastRegisteredCommandHash = hash;
-    this.status.commandsRegisteredCount = payload.length;
+    if (useGlobal) this.status.commandsRegisteredCount = payload.length;
   }
 
   async stop(): Promise<void> {

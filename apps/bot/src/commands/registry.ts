@@ -691,9 +691,9 @@ const ROOT_DESCRIPTIONS: Record<string, string> = {
   automod: 'Inspect deterministic AutoMod status or test sample messages',
 };
 
-export function buildDiscordSlashCommandsJson() {
+export function buildDiscordSlashCommandsJson(commands: readonly CommandDescriptor[] = SLASH_COMMANDS) {
   const grouped = new Map<string, CommandDescriptor[]>();
-  for (const cmd of SLASH_COMMANDS) {
+  for (const cmd of commands) {
     const [root] = cmd.name.split(' ');
     const list = grouped.get(root) ?? [];
     list.push(cmd);
