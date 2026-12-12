@@ -99,6 +99,7 @@ interface ApiHealthResponse {
 
 interface GuildStateResponse {
   guild: GuildState;
+  canManageRolePolicy?: boolean;
   languageCompleteness: Record<string, CompletenessReport>;
   commands: CommandDesc[];
   botStatus: {
@@ -847,9 +848,11 @@ export default function App() {
 
               {activeTab === 'settings' && (
                 <SettingsView
+                  key={guildId}
                   guild={data.guild}
+                  canManageRolePolicy={data.canManageRolePolicy === true}
                   databaseAdapter={health?.databaseAdapter ?? t('Unavailable')}
-                  onSaveSettings={async (patch: { modules?: GuildModulesConfig }) => {
+                  onSaveSettings={async (patch: { modules?: GuildModulesConfig; rolePolicy?: GuildState['rolePolicy'] }) => {
                     await apiRequest(`/api/guild/${guildId}/settings`, {
                       method: 'PATCH',
                       token,

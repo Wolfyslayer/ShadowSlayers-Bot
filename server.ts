@@ -901,6 +901,7 @@ async function bootstrap() {
     res.json({
       guild,
       languageCompleteness,
+      canManageRolePolicy: (await fetchLiveDiscordGuildAccess(guild.guildId, req.sessionUser!.userId))?.owner === true,
       commands: commandsForModules(guild.modules),
       botStatus: await getPublicBotRuntimeStatus(),
     });
