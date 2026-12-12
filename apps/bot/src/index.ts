@@ -20,6 +20,7 @@ import {
 import type { DiscordCommandScope } from '../../../packages/config/src/env.ts';
 import { GuildWriteConflict, type DatabaseAdapter } from '../../../packages/database/src/adapter.ts';
 import { createEmptyGuild } from '../../../packages/database/src/empty-guild.ts';
+import { createSetupLink } from '../../../packages/shared/src/setup-link.ts';
 import { issueSetupTicket } from '../../../packages/shared/src/setup-ticket.ts';
 import { enumerateGuildMembers, GuildMemberSyncQueue, markMemberDeparted, synchronizeMemberProfile } from './services/member-sync.ts';
 import type { BotControlCommand, BotRuntimeSnapshot } from '../../../packages/shared/src/bot-control.ts';
@@ -1410,14 +1411,8 @@ export class ShadowSlayersBotClient {
           return;
         }
         try {
-          const dashboard = new URL(this.dashboardUrl ?? '');
-          if (dashboard.protocol !== 'https:' || dashboard.username || dashboard.password || dashboard.search || dashboard.hash) {
-            throw new Error('Invalid dashboard URL.');
-          }
-          dashboard.hash = new URLSearchParams({
-            setup: issueSetupTicket(guildId, interaction.user.id, this.botControlSecret),
-          }).toString();
-          const button = new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Open dashboard').setURL(dashboard.href);
+          const link = createSetupLink(this.dashboardUrl ?? '', issueSetupTicket(guildId, interaction.user.id, this.botControlSecret));
+          const button = new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Open dashboard').setURL(link);
           await interaction.reply({
             ephemeral: true,
             content: 'Sign in with the same Discord account to open this server in the dashboard. The link expires in five minutes.',

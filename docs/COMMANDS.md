@@ -22,7 +22,8 @@ All commands enforce RBAC permission validation, localized responses, structured
 - `/dashboard` — Retrieve direct link to the administration web dashboard
 
 ## Setup, Onboarding & Administration
-- `/setup [confirm?]` — Ephemeral, initiator-locked server discovery preview (Boolean option)
+- `/setup` — Private dashboard link for members with Manage Server permission
+- `/legacy-setup [confirm?]` — Ephemeral, initiator-locked server discovery preview (Boolean option)
 - `/config [module?] [enabled?]` — Inspect or toggle core guild module settings (String module, Boolean enabled)
 - `/permissions matrix` — Inspect clan rank hierarchy and capability matrix
 - `/permissions preview` — Run permission audit and preview 10-case access boundary matrix

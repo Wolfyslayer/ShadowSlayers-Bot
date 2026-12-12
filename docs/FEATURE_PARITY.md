@@ -5,7 +5,7 @@
 | Feature / Command | Legacy Intent | Current Status | Verification Basis |
 | :--- | :--- | :--- | :--- |
 | **16 Legacy Roles / 9 Categories / 32 Text / 5 Voice** | Canonical server layout | Implemented | `tests/legacy-fixture.ts` + `tests/platform.test.ts` (Passed) |
-| **Setup Discovery & Diff Preview (`/setup`)** | Safe, additive, non-destructive setup | Implemented | Mocked Discord Guild tests (Passed) |
+| **Setup Discovery & Diff Preview (`/legacy-setup`)** | Safe, additive, non-destructive setup | Implemented | Mocked Discord Guild tests (Passed) |
 | **`👑 Shadow King` Exclusion** | Manual-only top authority role | Implemented | Mocked Discord Guild setup test + `discovery.ts` (Passed) |
 | **Rules Gate Publish (`/rules publish`)** | Publish `📜・rules` `✅` reaction gate | Implemented | Command registry + API `/rules/publish` + offline guard (Passed) |
 | **5-Step Onboarding (`/onboarding status`, `/onboarding active_player`)** | Rules `✅` -> Language -> Class -> Pings -> `🌱 Recruit` | Implemented | `apps/bot/src/services/onboarding.ts` + unranked null rank tests (Passed) |

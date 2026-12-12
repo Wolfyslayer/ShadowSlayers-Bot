@@ -84,16 +84,16 @@ Status is based on repository inspection, not assumptions from UI labels. “Exi
 - **Tests:** cross-guild isolation, module enable/disable, permission boundaries, startup and container build.
 
 ### Phase 0.9 – Secure install welcome and dashboard handoff
-- **Status:** installation welcome uses the existing Discord system channel when it is writable. The bot claims at most one send attempt per guild and suppresses mentions. Secure dashboard handoff is pending.
+- **Status:** Implementation and automated verification complete. Live Discord and dashboard acceptance is tracked in Phase 1.5. The bot claims at most one welcome send attempt in the existing writable system channel and suppresses mentions.
 - A purpose-bound, signed five-minute ticket is submitted through dashboard OAuth. The callback validates the exact Discord user and live guild permission, atomically redeems the ticket and selects the target guild. Private /setup links use a configured HTTPS dashboard URL. The former setup command is /legacy-setup.
-- [ ] On bot installation, send one welcome/setup message in a safe system channel or an explicitly selected channel.
-- [ ] Welcome message explains how to start with `/setup`; avoid unsolicited channel creation.
-- [ ] Implement `/setup` as a private response with an “Open dashboard” action.
-- [ ] Authenticate the Discord user and verify guild-management permission on the API, not from URL parameters.
-- [ ] Use a short-lived, single-use handoff ticket exchanged server-side for a session; never put long-lived bearer secrets in the URL.
-- [ ] Open the dashboard with the initiating guild selected; still allow the user to switch only among authorized guilds.
+- [x] On bot installation, send one welcome/setup message in a safe system channel or an explicitly selected channel.
+- [x] Welcome message explains how to start with `/setup`; avoid unsolicited channel creation.
+- [x] Implement `/setup` as a private response with an “Open dashboard” action.
+- [x] Authenticate the Discord user and verify guild-management permission on the API, not from URL parameters.
+- [x] Use a short-lived, single-use handoff ticket exchanged server-side for a session; never put long-lived bearer secrets in the URL.
+- [x] Open the dashboard with the initiating guild selected; still allow the user to switch only among authorized guilds.
 - **Acceptance:** the dashboard opens authenticated to the correct guild and cannot be used to access another guild by changing an ID.
-- **Tests:** ticket expiry/replay, wrong user, wrong guild, permission revocation, popup/deep-link behavior.
+- **Tests:** ticket expiry/replay, wrong user, wrong guild, permission revocation and fragment-link round trip. Live popup behavior is part of Phase 1.5.
 
 ### Phase 1.0 – Empty-first Server Template Maker
 - [ ] Create a visual server structure editor for categories, text channels, voice channels and descriptions.
@@ -136,6 +136,7 @@ Status is based on repository inspection, not assumptions from UI labels. “Exi
 - **Acceptance:** documented threat model, tested recovery and no known cross-guild access path.
 
 ### Phase 1.5 – Final end-to-end QA and release
+- [ ] Verify Phase 0.9 in Discord and the deployed dashboard on mobile and desktop. Install in a disposable guild and check the welcome and private /setup link. Complete Discord OAuth, confirm the selected guild and authorized switching, then check wrong-account, revoked-permission, expired and reused links.
 - [ ] Run Phase 0.8 live acceptance on two Discord guilds. Verify that changing a module refreshes only the intended guild's commands, enabling generic discovery adds no legacy resources, role restrictions apply to dashboard and bot actions, and setup confirmation cannot cross guilds.
 - [ ] Run Phase 0.7 live acceptance for visible controls using the dashboard API audit. Verify module toggles, unavailable controls, offline behavior, partial setup and role changes, verified publishing, and isolation when switching between two guilds.
 - [ ] Run deferred manual acceptance checks from earlier phases in a coordinated deployment. For Phase 0.6, compare Discord member IDs and counts with Firestore and dashboard, test join, rename and role changes, leave/rejoin without losing progress, restart and Gateway resume, and confirm a concurrent API write cannot overwrite a newer bot write.

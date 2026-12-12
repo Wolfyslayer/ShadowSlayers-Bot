@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Shield } from 'lucide-react';
+import { readSetupTicket } from '../../packages/shared/src/setup-link';
 import type { AuthUserSession } from '../../packages/shared/src/types';
 import { apiRequest } from '../lib/api';
 import { useLocale } from '../lib/LocaleProvider';
@@ -19,7 +20,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onPrivacyRe
   const { t } = useLocale();
   const [status, setStatus] = useState<AuthStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [setupTicket] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get('setup'));
+  const [setupTicket] = useState(() => readSetupTicket(window.location.hash));
   const popupRef = useRef<Window | null>(null);
 
   useEffect(() => {
