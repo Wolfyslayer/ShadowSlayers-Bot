@@ -29,6 +29,7 @@ export interface DatabaseAdapter {
   listGuildIds(): Promise<string[]>;
   getGuild(guildId: string): Promise<GuildState | null>;
   saveGuild(guild: GuildState): Promise<void>;
+  redeemSetupNonce?(guildId: string, nonce: string, expiresAt: number, now?: number): Promise<boolean>;
   appendAuditLog(guildId: string, entry: AuditLogEntry): Promise<void>;
   anonymizeGuildUserData(guildId: string, userId: string): Promise<void>;
   pruneExpiredAuditLogs(nowIso: string): Promise<number>;

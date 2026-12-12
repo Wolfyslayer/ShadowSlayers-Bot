@@ -3,6 +3,7 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import { loadEnv } from './packages/config/src/env.ts';
 import { createDatabaseAdapter } from './packages/database/src/adapter.ts';
 import { createEmptyGuild } from './packages/database/src/empty-guild.ts';
+import { canRedeemSetupTicket, verifySetupTicket, type SetupTicket } from './packages/shared/src/setup-ticket.ts';
 import { guildModulePatchSchema } from './packages/shared/src/guild-modules.ts';
 import { isBotAvailableForGuild, isVerifiedPublication } from './packages/shared/src/bot-control.ts';
 import { hasCompleteLanguageChannels } from './packages/shared/src/language-channel-result.ts';
@@ -83,6 +84,7 @@ interface OAuthState {
   createdAt: number;
   targetOrigin: string;
   flow: 'dashboard' | 'privacy-deletion';
+  setupTicket?: SetupTicket;
 }
 
 const env = loadEnv();
@@ -146,13 +148,14 @@ function escapeHtml(raw: string): string {
 async function fetchLiveDiscordGuildAccess(
   guildId: string,
   userId: string,
+  force = false,
 ): Promise<DiscordOAuthGuildAccess | null> {
   if (!env.discordBotToken) {
     throw new Error('DISCORD_BOT_TOKEN is required to verify guild access.');
   }
   const cacheKey = `${guildId}:${userId}`;
   const cached = discordAccessCache.get(cacheKey);
-  if (cached && cached.expiresAt > Date.now()) return cached.access;
+  if (!force && cached && cached.expiresAt > Date.now()) return cached.access;
 
   const headers = { Authorization: `Bot ${env.discordBotToken}` };
   const base = `https://discord.com/api/v10/guilds/${guildId}`;
@@ -552,7 +555,7 @@ async function bootstrap() {
   });
 
   // Discord OAuth2 URL endpoint (Popup flow — opens Discord URL directly)
-  app.get('/api/auth/discord/url', (req, res) => {
+  const startDashboardOAuth = (req: Request, res: Response) => {
     if (!env.discordClientId || !env.discordClientSecret) {
       res.status(503).json({
         error: 'Discord OAuth2 is not configured yet. Set DISCORD_CLIENT_ID and DISCORD_CLIENT_SECRET in server environment.',
@@ -564,8 +567,14 @@ async function bootstrap() {
       res.status(403).json({ error: 'Discord OAuth2 must be started from a configured dashboard origin.' });
       return;
     }
+    const setupTicket = req.method === 'POST' && typeof req.body?.ticket === 'string'
+      ? verifySetupTicket(req.body.ticket, env.botControlSecret) : null;
+    if (req.method === 'POST' && (!setupTicket || !db.redeemSetupNonce)) {
+      res.status(400).json({ error: 'Invalid, expired, or unavailable setup link. Run /setup again.' });
+      return;
+    }
     const state = crypto.randomBytes(24).toString('hex');
-    oauthStates.set(state, { createdAt: Date.now(), targetOrigin, flow: 'dashboard' });
+    oauthStates.set(state, { createdAt: Date.now(), targetOrigin, flow: 'dashboard', setupTicket: setupTicket ?? undefined });
     const redirectUri = `${env.appUrl}/auth/callback`;
     const params = new URLSearchParams({
       client_id: env.discordClientId,
@@ -575,7 +584,9 @@ async function bootstrap() {
       state,
     });
     res.json({ url: `https://discord.com/oauth2/authorize?${params.toString()}` });
-  });
+  };
+  app.get('/api/auth/discord/url', startDashboardOAuth);
+  app.post('/api/auth/discord/url', rateLimit(12, 60_000), startDashboardOAuth);
 
   const privacyRateLimit = rateLimit(5, 60_000);
   app.use('/api/privacy/deletion', privacyRateLimit);
@@ -747,6 +758,11 @@ async function bootstrap() {
       }
 
       const discordUser = (await userResp.json()) as { id: string; username: string; avatar: string | null };
+      const setupTicket = stateEntry.setupTicket;
+      if (setupTicket && (setupTicket.userId !== discordUser.id || setupTicket.expiresAt <= Date.now())) {
+        res.status(403).send('This setup link is expired or belongs to a different Discord account.');
+        return;
+      }
       const userGuilds = (await guildsResp.json()) as Array<{
         id: string;
         name: string;
@@ -757,7 +773,7 @@ async function bootstrap() {
 
       for (const oauthGuild of userGuilds) {
         if (!/^\d{15,22}$/.test(oauthGuild.id) || !qualifiesAsDiscordGuildManager(oauthGuild)) continue;
-        const liveAccess = await fetchLiveDiscordGuildAccess(oauthGuild.id, discordUser.id);
+        const liveAccess = await fetchLiveDiscordGuildAccess(oauthGuild.id, discordUser.id, oauthGuild.id === setupTicket?.guildId);
         if (!liveAccess || !qualifiesAsDiscordGuildManager(liveAccess)) continue;
 
         let guild = await db.getGuild(oauthGuild.id);
@@ -794,6 +810,12 @@ async function bootstrap() {
         return;
       }
 
+      if (setupTicket && (!canRedeemSetupTicket(setupTicket, discordUser.id, authorizedGuilds.map((guild) => guild.guildId)) ||
+          !await db.redeemSetupNonce?.(setupTicket.guildId, setupTicket.nonce, setupTicket.expiresAt))) {
+        res.status(403).send('This setup link is expired, already used, or no longer authorized. Run /setup again.');
+        return;
+      }
+
       const session: AuthUserSession = {
         userId: discordUser.id,
         username: discordUser.username,
@@ -803,7 +825,7 @@ async function bootstrap() {
         provider: 'discord_oauth',
         clanRank: null,
         guildVerified: true,
-        guildId: authorizedGuilds[0].guildId,
+        guildId: setupTicket?.guildId ?? authorizedGuilds[0].guildId,
         authorizedGuildIds: authorizedGuilds.map((guild) => guild.guildId),
         discordRoleIds: [],
         permissions: [],

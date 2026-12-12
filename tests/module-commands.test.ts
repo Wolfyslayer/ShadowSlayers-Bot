@@ -8,7 +8,8 @@ test('command listings show general commands and only enabled feature commands',
   assert.ok(commandsForModules(modules).some((command) => command.name === 'help'));
   assert.ok(!commandsForModules(modules).some((command) => command.name === 'timeout'));
   assert.ok(commandsForModules({ ...modules, moderation: true }).some((command) => command.name === 'timeout'));
-  assert.ok(!commandsForModules({ ...modules, moderation: true }).some((command) => command.name === 'setup'));
+  assert.ok(!commandsForModules({ ...modules, moderation: true }).some((command) => command.name === 'legacy-setup'));
+  assert.ok(commandsForModules(modules).some((command) => command.name === 'setup'));
   const cleanPayload = buildDiscordSlashCommandsJson(commandsForModules(modules));
   const moderationPayload = buildDiscordSlashCommandsJson(commandsForModules({ ...modules, moderation: true }));
   assert.ok(!cleanPayload.some((command) => command.name === 'timeout'));

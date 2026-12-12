@@ -28,9 +28,9 @@ During `discoverLiveDiscordGuild()`, the scanner checks:
 
 ---
 
-## 3. Ephemeral Initiator-Locked `/setup` Workflow
+## 3. Ephemeral Initiator-Locked `/legacy-setup` Workflow
 
-1. `/setup` creates an ephemeral `SetupSession` bound to `initiatorUserId`. Any other user clicking its buttons receives a rejection.
+1. `/legacy-setup` creates an ephemeral `SetupSession` bound to `initiatorUserId`. Any other user clicking its buttons receives a rejection.
 2. **Missing only (`setup:missing:<id>`):** Creates only missing auto-creatable resources. If partial Discord API errors occur, failed items stay `failed` and a `Retry failed items` button (`setup:retry:<id>`) appears while already-created items are skipped on retry.
 3. **Full setup (`setup:full_preview:<id>` -> `setup:full_confirm:<id>`):** Requires explicit two-step confirmation before executing additive creation.
 4. **Verified-ID Lifecycle:** A change only transitions to `applied` after Discord returns a real `id`. Standby DB confirmations without a live Discord Gateway stay `confirmed` (never falsely `applied`).

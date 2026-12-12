@@ -233,6 +233,13 @@ const RAW_SLASH_COMMANDS: RawCommandDef[] = [
   // Setup & Administration
   {
     name: 'setup',
+    category: 'General',
+    description: 'Open the dashboard for this Discord server',
+    requiredCapability: 'overview.view',
+    options: [],
+  },
+  {
+    name: 'legacy-setup',
     category: 'Setup & Administration',
     description: 'Run non-destructive server discovery & diff preview',
     requiredCapability: 'discovery.apply',
@@ -1185,7 +1192,9 @@ export async function executeSlashCommand(
       };
     }
 
-    case 'setup': {
+    case 'setup':
+      return { ok: false, title: 'Discord interaction required', message: 'Run /setup in Discord to open a private dashboard link.' };
+    case 'legacy-setup': {
       const pending = guild.discovery.proposedChanges.filter(
         (c) => c.status === 'proposed' || c.status === 'missing' || c.status === 'failed',
       ).length;

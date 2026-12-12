@@ -19,7 +19,7 @@ interface ModuleManifest {
 }
 
 export const GUILD_MODULES: Readonly<Record<ModuleId, ModuleManifest>> = {
-  discovery: { navigation: ['discovery', 'channels'], commandCategories: [], commandRoots: ['setup','permissions'], dependencies: [] },
+  discovery: { navigation: ['discovery', 'channels'], commandCategories: [], commandRoots: ['legacy-setup','permissions'], dependencies: [] },
   multilingual: { navigation: ['languages'], commandCategories: [], dependencies: [] },
   onboarding: { navigation: [], commandCategories: [], commandRoots: ['rules','onboarding'], dependencies: [] },
   roles: { navigation: ['roles'], commandCategories: ['Roles'], dependencies: [] },

@@ -20,6 +20,8 @@ import {
 import type { DiscordCommandScope } from '../../../packages/config/src/env.ts';
 import { GuildWriteConflict, type DatabaseAdapter } from '../../../packages/database/src/adapter.ts';
 import { createEmptyGuild } from '../../../packages/database/src/empty-guild.ts';
+import { createSetupLink } from '../../../packages/shared/src/setup-link.ts';
+import { issueSetupTicket } from '../../../packages/shared/src/setup-ticket.ts';
 import { enumerateGuildMembers, GuildMemberSyncQueue, markMemberDeparted, synchronizeMemberProfile } from './services/member-sync.ts';
 import type { BotControlCommand, BotRuntimeSnapshot } from '../../../packages/shared/src/bot-control.ts';
 import {
@@ -131,7 +133,7 @@ export class ShadowSlayersBotClient {
     commandsRegisteredCount: 0,
   };
 
-  constructor(db: DatabaseAdapter, private readonly botControlSecret = '') {
+  constructor(db: DatabaseAdapter, private readonly botControlSecret = '', private readonly dashboardUrl?: string) {
     this.db = db;
   }
 
@@ -351,6 +353,25 @@ export class ShadowSlayersBotClient {
   private async synchronizeGuildState(discordGuild: Guild): Promise<void> {
     await this.memberSyncQueue.run(discordGuild.id, () =>
       this.retryGuildWrite(() => this.refreshGuildMemberSnapshot(discordGuild)));
+  }
+
+  private async sendInstallationWelcome(guild: Guild): Promise<void> {
+    const channel = guild.systemChannel;
+    if (!channel || channel.guildId !== guild.id || channel.type !== ChannelType.GuildText) return;
+    const bot = guild.members.me ?? await guild.members.fetchMe();
+    if (!channel.permissionsFor(bot).has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages])) return;
+
+    await this.memberSyncQueue.run(guild.id, async () => {
+      const state = await this.db.getGuild(guild.id);
+      if (!state || state.installationWelcomeAttemptedAt) return;
+      // Persist the claim before sending so reconnects cannot produce duplicates.
+      state.installationWelcomeAttemptedAt = new Date().toISOString();
+      await this.db.saveGuild(state);
+      await channel.send({
+        content: 'Thanks for adding ShadowSlayers! A server manager can run `/setup` to get started.',
+        allowedMentions: { parse: [] },
+      });
+    });
   }
 
   private async retryGuildWrite(operation: () => Promise<void>): Promise<void> {
@@ -1207,6 +1228,9 @@ export class ShadowSlayersBotClient {
         // register directly for this guild instead of depending on the full cache
         // being refreshed and re-hashing every guild on the client.
         await this.registerSlashCommandsForGuild(botToken, clientId, guild.id);
+        await this.sendInstallationWelcome(guild).catch((error) => {
+          console.error(`[ShadowSlayers] Welcome message could not be sent for guild ${guild.id}:`, error);
+        });
 
         this.status.guildCount = this.client?.guilds.cache.size ?? 0;
         this.status.lastError = null;
@@ -1378,6 +1402,29 @@ export class ShadowSlayersBotClient {
       if (!interaction.isChatInputCommand()) return;
 
       if (interaction.commandName === 'setup' && liveGuild) {
+        const permissions = interaction.memberPermissions;
+        if (!permissions || !qualifiesAsDiscordGuildManager({
+          id: guildId, name: liveGuild.name, owner: liveGuild.ownerId === interaction.user.id,
+          permissions: permissions.bitfield.toString(),
+        })) {
+          await interaction.reply({ ephemeral: true, content: 'You need Manage Server permission to open setup.' });
+          return;
+        }
+        try {
+          const link = createSetupLink(this.dashboardUrl ?? '', issueSetupTicket(guildId, interaction.user.id, this.botControlSecret));
+          const button = new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Open dashboard').setURL(link);
+          await interaction.reply({
+            ephemeral: true,
+            content: 'Sign in with the same Discord account to open this server in the dashboard. The link expires in five minutes.',
+            components: [new ActionRowBuilder<ButtonBuilder>().addComponents(button)],
+          });
+        } catch {
+          if (!interaction.replied) await interaction.reply({ ephemeral: true, content: 'Dashboard setup is unavailable. Contact the bot administrator.' });
+        }
+        return;
+      }
+
+      if (interaction.commandName === 'legacy-setup' && liveGuild) {
         const settings = (await this.db.getGuild(guildId))?.modules;
         if (!settings?.discovery || !settings.clan) {
           await interaction.reply({ ephemeral: true, content: 'Server discovery is disabled for this guild.' });
@@ -1508,5 +1555,5 @@ export class ShadowSlayersBotClient {
   }
 }
 import { executeMemberRoleChanges } from './services/member-role-changes.ts';
-import { allowsGuildRolePolicy, hasDiscordDashboardCapability } from '../../../packages/permissions/src/discord-guild-access.ts';
+import { allowsGuildRolePolicy, hasDiscordDashboardCapability, qualifiesAsDiscordGuildManager } from '../../../packages/permissions/src/discord-guild-access.ts';
 import type { PermissionCapability } from '../../../packages/permissions/src/hierarchy.ts';
