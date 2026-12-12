@@ -106,6 +106,7 @@ Status is based on repository inspection, not assumptions from UI labels. “Exi
 - **Acceptance:** users can design a server from an empty canvas and safely apply only the approved changes.
 
 ### Phase 1.1 – Per-guild module and built-in command selection
+- **Status:** configurable Discord command roots are persisted per guild and enforced in command listings, registration and execution. The dashboard catalogue and dependency controls are pending.
 - [ ] Build a clear module catalogue with descriptions, dependencies and required Discord permissions.
 - [ ] Let each guild enable/disable built-in modules and commands independently.
 - [ ] Hide or disable module navigation and slash commands when the module is off.

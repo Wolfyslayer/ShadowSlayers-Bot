@@ -1154,7 +1154,7 @@ export class ShadowSlayersBotClient {
 
     const registration = (async () => {
       const guild = await this.db.getGuild(guildId);
-      const payload = buildDiscordSlashCommandsJson(commandsForModules(guild?.modules ?? createDisabledModules()));
+      const payload = buildDiscordSlashCommandsJson(commandsForModules(guild?.modules ?? createDisabledModules(), guild?.disabledCommandRoots));
       const hash = crypto.createHash('sha256').update(JSON.stringify(payload)).digest('hex');
       if (this.guildCommandHashes.get(guildId) === hash) return;
       const rest = new REST().setToken(botToken);
@@ -1183,7 +1183,7 @@ export class ShadowSlayersBotClient {
     commandScope: DiscordCommandScope = 'auto',
   ): Promise<void> {
     if (!clientId) return;
-    const payload = buildDiscordSlashCommandsJson(commandsForModules(createDisabledModules()));
+    const payload = buildDiscordSlashCommandsJson(commandsForModules(createDisabledModules()).filter(command => command.name === 'setup'));
     const guildIds = this.client ? [...this.client.guilds.cache.keys()].sort() : [];
     const useGlobal = commandScope === 'global' || (commandScope === 'auto' && guildIds.length === 0);
     const hash = crypto.createHash('sha256')
@@ -1191,11 +1191,11 @@ export class ShadowSlayersBotClient {
       .digest('hex');
     const rest = new REST().setToken(botToken);
 
-    if (useGlobal && this.lastRegisteredCommandHash !== hash) {
-      await rest.put(Routes.applicationCommands(clientId), { body: payload });
-      this.status.commandsScope = 'global';
+    if (this.lastRegisteredCommandHash !== hash) {
+      await rest.put(Routes.applicationCommands(clientId), { body: useGlobal ? payload : [] });
+      this.status.commandsScope = useGlobal ? 'global' : 'guild';
       this.lastRegisteredCommandHash = hash;
-      this.status.commandsRegisteredCount = payload.length;
+      this.status.commandsRegisteredCount = useGlobal ? payload.length : 0;
     }
 
     for (const guildId of guildIds) {
@@ -1502,8 +1502,8 @@ export class ShadowSlayersBotClient {
       }
 
       if (interaction.commandName === 'legacy-setup' && liveGuild) {
-        const settings = (await this.db.getGuild(guildId))?.modules;
-        if (!settings?.discovery || !settings.clan) {
+        const guild = await this.db.getGuild(guildId);
+        if (!guild?.modules.discovery || !guild.modules.clan || guild.disabledCommandRoots?.includes('legacy-setup')) {
           await interaction.reply({ ephemeral: true, content: 'Server discovery is disabled for this guild.' });
           return;
         }

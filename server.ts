@@ -69,7 +69,7 @@ import {
   ticketMessageSchema,
   translationUpdateSchema,
 } from './packages/shared/src/validation.ts';
-import { commandsForModules } from './apps/bot/src/commands/registry.ts';
+import { commandsForModules, configurableCommandRoots } from './apps/bot/src/commands/registry.ts';
 import { RuleBasedAutoModEngine } from './apps/bot/src/services/automod.ts';
 import {
   applyRulesVerificationReaction,
@@ -925,7 +925,7 @@ async function bootstrap() {
       guild,
       languageCompleteness,
       canManageRolePolicy: (await fetchLiveDiscordGuildAccess(guild.guildId, req.sessionUser!.userId))?.owner === true,
-      commands: commandsForModules(guild.modules),
+      commands: commandsForModules(guild.modules, guild.disabledCommandRoots),
       botStatus: await getPublicBotRuntimeStatus(),
     });
   });
@@ -2657,6 +2657,15 @@ async function bootstrap() {
       }
       guild.modules = { ...guild.modules, ...modules.data };
     }
+    if (req.body?.disabledCommandRoots !== undefined) {
+      const roots: unknown = req.body.disabledCommandRoots;
+      if (!Array.isArray(roots) || roots.length > configurableCommandRoots.length ||
+          roots.some(root => typeof root !== 'string' || !configurableCommandRoots.includes(root))) {
+        res.status(400).json({ error: 'Select only configurable built-in commands.' });
+        return;
+      }
+      guild.disabledCommandRoots = [...new Set<string>(roots)].sort();
+    }
     if (req.body?.onboarding && typeof req.body.onboarding === 'object') {
       guild.onboarding = { ...guild.onboarding, ...req.body.onboarding };
     }
@@ -2670,7 +2679,7 @@ async function bootstrap() {
       'config_change',
       guild.guildId,
       'Guild Settings',
-      'Updated guild module, onboarding, or progression settings.',
+      'Updated guild feature or server settings.',
     );
     res.json({ guild });
   });
