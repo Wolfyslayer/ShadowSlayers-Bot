@@ -97,7 +97,7 @@ export interface CommandExecutionContext {
   actorUserId: string;
   actorUsername: string;
   actorRank: ClanRankName | null;
-  authorizeCapability?: (capability: PermissionCapability) => boolean;
+  authorizeCapability?: (capability: PermissionCapability, command: string) => boolean;
   locale: string;
   channelName: string;
   args: Record<string, string | number | boolean>;
@@ -847,8 +847,9 @@ export async function executeSlashCommand(
       getStringArg(ctx.args, 'member', 'user_id').toLowerCase() === ctx.actorUsername.toLowerCase());
 
   const can = (capability: PermissionCapability) =>
-    (ctx.authorizeCapability?.(capability) ?? false) ||
-    (guild.modules.clan && hasCapability(ctx.actorRank, capability));
+    ctx.authorizeCapability
+      ? ctx.authorizeCapability(capability, normalized)
+      : guild.modules.clan && hasCapability(ctx.actorRank, capability);
   if (!isSelfOnboarding && !can(descriptor.requiredCapability)) {
     return {
       ok: false,
@@ -1658,7 +1659,7 @@ export async function executeSlashCommand(
       }
 
       const targetMember = findMember(guild, targetRef);
-      if (targetMember && !canActOnTargetRank(ctx.actorRank, targetMember.clanRank)) {
+      if (!ctx.authorizeCapability && targetMember && !canActOnTargetRank(ctx.actorRank, targetMember.clanRank)) {
         return {
           ok: false,
           title: 'Hierarchy Protected',

@@ -229,7 +229,7 @@ export class ShadowSlayersBotClient {
       case 'rules.publish':
         return this.publishRulesToDiscord(liveGuild, command.payload);
       case 'moderation.execute':
-        return this.executeLiveModeration(liveGuild, command.payload);
+        return this.executeLiveModeration(liveGuild, command.payload, command.actorUserId);
       case 'command.execute':
         return executeSlashCommand(command.payload.command, {
           guildId: command.guildId,
@@ -240,7 +240,7 @@ export class ShadowSlayersBotClient {
           channelName: command.payload.channelName,
           args: command.payload.args,
           db: this.db,
-          discordExecutor: this.buildDiscordExecutor(liveGuild),
+          discordExecutor: this.buildDiscordExecutor(liveGuild, command.actorUserId),
         });
       default: {
         const exhaustive: never = command;
@@ -414,7 +414,7 @@ export class ShadowSlayersBotClient {
     return executeAdditiveSetupOnDiscordGuild(liveGuild as unknown as GuildLike, existing, options);
   }
 
-  buildDiscordExecutor(liveGuild: Guild): DiscordCommandExecutor {
+  buildDiscordExecutor(liveGuild: Guild, actorUserId: string): DiscordCommandExecutor {
     return {
       executeModeration: async ({ action, targetUserId, reason, durationMinutes, channelName, deleteMessageSeconds }) => {
         return this.executeLiveModeration(liveGuild, {
@@ -424,7 +424,7 @@ export class ShadowSlayersBotClient {
           durationMinutes,
           channelName,
           deleteMessageSeconds,
-        });
+        }, actorUserId);
       },
       publishRolePanel: async (panel) => {
         return this.publishRolePanelToDiscord(liveGuild, panel);
@@ -661,8 +661,16 @@ export class ShadowSlayersBotClient {
       channelName: string;
       deleteMessageSeconds?: number;
     },
+    actorUserId: string,
   ): Promise<{ ok: boolean; error?: string }> {
     try {
+      const actor = await liveGuild.members.fetch({ user: actorUserId, force: true });
+      if (!hasDiscordDashboardCapability({
+        id: liveGuild.id, name: liveGuild.name, owner: liveGuild.ownerId === actor.id,
+        permissions: actor.permissions.bitfield.toString(),
+      }, 'moderation.execute', params.action)) {
+        return { ok: false, error: 'The acting member lacks the required Discord moderation permission.' };
+      }
       const botMember = liveGuild.members.me ?? (await liveGuild.members.fetchMe());
       const botHighest = botMember.roles.highest.position;
 
@@ -693,7 +701,15 @@ export class ShadowSlayersBotClient {
         return { ok: true };
       }
 
-      const targetMember = await liveGuild.members.fetch(params.targetUserId).catch(() => null);
+      const targetMember = await liveGuild.members.fetch({ user: params.targetUserId, force: true }).catch((error: unknown) => {
+        if (error instanceof DiscordAPIError && error.code === 10007) return null;
+        throw error;
+      });
+      if (params.targetUserId === actor.id || params.targetUserId === liveGuild.ownerId ||
+          (targetMember && actor.id !== liveGuild.ownerId &&
+            actor.roles.highest.comparePositionTo(targetMember.roles.highest) <= 0)) {
+        return { ok: false, error: 'Discord role hierarchy protects the target member.' };
+      }
       if (targetMember && !canBotModerateMemberPosition(botHighest, targetMember.roles.highest.position)) {
         return {
           ok: false,
@@ -1264,9 +1280,7 @@ export class ShadowSlayersBotClient {
           ? [...interaction.member.roles.cache.values()].map((r) => r.name)
           : [];
       const actorRank = resolveClanRankFromRoleNames(memberRoles);
-      const authorizeCapability = (capability: PermissionCapability) => {
-        // Moderation retains the existing actor and target hierarchy until its native check is wired.
-        if (capability === 'moderation.execute') return false;
+      const authorizeCapability = (capability: PermissionCapability, command: string) => {
         const permissions = interaction.memberPermissions;
         if (!liveGuild || !permissions) return false;
         return hasDiscordDashboardCapability({
@@ -1274,7 +1288,7 @@ export class ShadowSlayersBotClient {
           name: liveGuild.name,
           owner: liveGuild.ownerId === interaction.user.id,
           permissions: permissions.bitfield.toString(),
-        }, capability);
+        }, capability, command);
       };
 
       if (interaction.isButton()) {
@@ -1373,7 +1387,7 @@ export class ShadowSlayersBotClient {
               : 'unknown',
           args,
           db: this.db,
-          discordExecutor: liveGuild ? this.buildDiscordExecutor(liveGuild) : undefined,
+          discordExecutor: liveGuild ? this.buildDiscordExecutor(liveGuild, interaction.user.id) : undefined,
         });
 
         await interaction.reply({
