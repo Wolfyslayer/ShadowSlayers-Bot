@@ -64,7 +64,7 @@ import {
   ticketMessageSchema,
   translationUpdateSchema,
 } from './packages/shared/src/validation.ts';
-import { SLASH_COMMANDS } from './apps/bot/src/commands/registry.ts';
+import { commandsForModules } from './apps/bot/src/commands/registry.ts';
 import { RuleBasedAutoModEngine } from './apps/bot/src/services/automod.ts';
 import {
   applyRulesVerificationReaction,
@@ -893,7 +893,7 @@ async function bootstrap() {
     res.json({
       guild,
       languageCompleteness,
-      commands: SLASH_COMMANDS,
+      commands: commandsForModules(guild.modules),
       botStatus: await getPublicBotRuntimeStatus(),
     });
   });

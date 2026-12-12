@@ -809,6 +809,13 @@ export function commandModule(command: Pick<CommandDescriptor, 'name' | 'categor
   }
 }
 
+export function commandsForModules(modules: GuildState['modules']): CommandDescriptor[] {
+  return SLASH_COMMANDS.filter((command) => {
+    const module = commandModule(command);
+    return !module || modules[module] === true;
+  });
+}
+
 export async function executeSlashCommand(
   commandName: string,
   ctx: CommandExecutionContext,
@@ -876,7 +883,7 @@ export async function executeSlashCommand(
   switch (normalized) {
     case 'help': {
       const catFilter = getStringArg(ctx.args, 'category').toLowerCase();
-      const filtered = SLASH_COMMANDS.filter((c) => !catFilter || c.category.toLowerCase().includes(catFilter));
+      const filtered = commandsForModules(guild.modules).filter((c) => !catFilter || c.category.toLowerCase().includes(catFilter));
       return {
         ok: true,
         title: formatLocalizedString(bundle, fallback, 'commands.help_header'),

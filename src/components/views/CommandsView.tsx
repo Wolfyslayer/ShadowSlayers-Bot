@@ -27,7 +27,9 @@ export const CommandsView: React.FC<CommandsViewProps> = ({
   onExecuteCommand,
 }) => {
   const { locale, t } = useLocale();
-  const [selectedCmd, setSelectedCmd] = useState(commands[0]?.name || 'help');
+  const [requestedCommand, setSelectedCmd] = useState('');
+  const selectedCmd = commands.find((command) => command.name === requestedCommand)?.name
+    ?? commands[0]?.name ?? '';
   const [argsJson, setArgsJson] = useState('{}');
   const [output, setOutput] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
