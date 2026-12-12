@@ -1,3 +1,4 @@
+import { loggingSettingsSchema, requiresRetentionConfirmation } from './packages/shared/src/logging-retention.ts';
 import { verifyDashboardSession } from './packages/shared/src/dashboard-session.ts';
 import { automationLimit, automationRuleSchema } from './packages/shared/src/guild-automation.ts';
 import { portableTemplateSchema, templateLibraryLimit } from './packages/shared/src/template-library.ts';
@@ -465,7 +466,7 @@ async function bootstrap() {
           }
         }
         try {
-          activeDiscordAccess = await fetchLiveDiscordGuildAccess(targetGuildId, session.userId, mutating);
+          activeDiscordAccess = await fetchLiveDiscordGuildAccess(targetGuildId, session.userId, mutating || /\/backup\/?$/.test(req.path));
         } catch {
           res.status(503).json({ error: 'Could not verify current Discord guild permissions. Retry shortly.' });
           return;
@@ -2051,13 +2052,20 @@ async function bootstrap() {
       res.status(404).json({ error: 'Guild not found' });
       return;
     }
-    if (typeof req.body?.enabled === 'boolean') guild.logging.enabled = req.body.enabled;
-    if (typeof req.body?.retentionDays === 'number' && req.body.retentionDays >= 7 && req.body.retentionDays <= 365) {
-      guild.logging.retentionDays = req.body.retentionDays;
+    const parsed = loggingSettingsSchema.safeParse(req.body);
+    if (!parsed.success || Object.keys(parsed.data.channels ?? {}).some(key => !Object.hasOwn(guild.logging.channels, key))) {
+      res.status(400).json({ error: 'Invalid logging settings.' });
+      return;
     }
-    if (req.body?.channels && typeof req.body.channels === 'object') {
-      guild.logging.channels = { ...guild.logging.channels, ...req.body.channels };
+    const { enabled, retentionDays, channels } = parsed.data;
+    const previousRetentionDays = guild.logging.retentionDays;
+    if (requiresRetentionConfirmation(previousRetentionDays, parsed.data)) {
+      res.status(409).json({ error: 'Confirm shortening the current log retention period after exporting a backup.' });
+      return;
     }
+    if (enabled !== undefined) guild.logging.enabled = enabled;
+    if (retentionDays !== undefined) guild.logging.retentionDays = retentionDays;
+    if (channels) guild.logging.channels = { ...guild.logging.channels, ...channels };
     await db.saveGuild(guild);
     await recordDashboardAudit(
       guild.guildId,
@@ -2066,6 +2074,7 @@ async function bootstrap() {
       guild.guildId,
       'Logging Config',
       `Updated log retention (${guild.logging.retentionDays} days) and channel routing.`,
+      { previousRetentionDays, retentionDays: guild.logging.retentionDays },
     );
     res.json({ logging: guild.logging });
   });
@@ -2985,16 +2994,13 @@ async function bootstrap() {
     requireAuth('settings.manage'),
     async (req: AuthenticatedRequest, res) => {
       res.setHeader('Cache-Control', 'no-store');
-      const access = await fetchLiveDiscordGuildAccess(req.params.guildId, req.sessionUser!.userId, true);
-      if (!access || !qualifiesAsDiscordGuildManager(access) || !hasDiscordDashboardCapability(access, 'settings.manage')) {
-        res.status(403).json({ error: 'Current Discord permissions do not authorize a guild export.' });
-        return;
-      }
       const backup = await createGuildBackupExport(req.params.guildId, (guildId) => db.getGuild(guildId));
       if (!backup) {
         res.status(404).json({ error: 'Guild not found' });
         return;
       }
+      await recordDashboardAudit(req.params.guildId, req.sessionUser!, 'config_change',
+        req.params.guildId, 'Guild backup', 'Exported a guild backup.');
       res.json(backup);
     },
   );

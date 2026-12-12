@@ -61,3 +61,48 @@ Clan rank hierarchy (`👑 Shadow King` > `🛡️ Shadow Council` > `⚔️ War
 - The GitHub Pages build is static and contains no Discord bot token, OAuth client secret, session secret, or Firebase Admin private key. The frontend build does not require Discord credentials.
 - The separate API never performs Gateway operations itself; the signed bot-control queue is the only path for dashboard actions that require Discord Gateway access. The API must never open a second bot Gateway on Lunafy.
 
+
+## Phase 1.4 threat model and verification
+
+| Boundary | Abuse or failure | Control |
+|---|---|---|
+| Dashboard to API | A caller changes the server ID, signs in with a revoked role, or attempts repeated mutations | Signed sessions constrain guild IDs. Mutations and backup exports fetch current Discord access. Paths are validated, role policy applies to the target guild and authenticated mutations are rate-limited per guild and actor in each API instance. |
+| API to Firestore | A draft, automation, template or private backup crosses guilds | API operations select guilds through the authorized path. Firestore guild writes use revisions. Exports authorize the current guild, set no-store and audit the export. Portable format omits live resource references and tenant data fields. |
+| Firestore queue to Discord | A worker replays interrupted work or trusts another tenant's result | Signed operation and result, transactional claim, guild binding, expiry and worker-checked completion. An interrupted Discord command has an unknown outcome and is not automatically replayed. |
+| Scheduled jobs | A restart, concurrent tick or stale write duplicates work | Status and attempt are compared transactionally. Only interrupted known data-only work may resume, up to three attempts. A potentially external outcome requires inspection. |
+| Container and health probes | A public probe leaks a guild identifier or failure details, or the container depends on privileged hosting | Public liveness has no database dependency, readiness checks one metadata read, and responses contain no guild identifiers or bot status. Readiness transitions use structured logs. CI starts a non-root, read-only container with a local adapter and no external network. |
+
+The automated checks exercise signed-session parsing, tenant-bound storage,
+queue claims, simulated worker restart, retention confirmation, and a local
+restore. Phase 1.5 requires testing with real Discord guilds and credentials.
+In-memory API throttling is per instance. Discord role changes can still occur
+between verification and execution. Scheduler recovery of local records is
+separate from verifying delivery or expiry in Discord.
+
+### Backup and restore rehearsal
+
+Use **Settings → Export Backup JSON** in the intended guild. Treat the download
+as private. It is an application export and is not a full Firestore backup.
+Before approving a shorter retention period, save and verify the backup.
+
+From a checkout on Android Cloud Shell, run `npm ci` and place the downloaded
+JSON in Cloud Shell using **Upload file**. Run the following with the intended
+Discord server ID and the uploaded filename:
+
+```bash
+npx tsx scripts/rehearse-guild-restore.ts YOUR_GUILD_ID backup.json
+npx tsx scripts/rehearse-guild-restore.ts YOUR_GUILD_ID backup.json rehearsal-local.json
+```
+
+The first invocation only validates the single-guild backup. The second creates
+a new private local file with module settings and portable templates in an empty
+guild. It refuses to overwrite an existing file and never connects to Firestore.
+This deliberately excludes users, Discord actions, audit history, jobs, credentials
+and other operational records.
+
+For a full data restore, use an approved managed Firestore export and rehearse
+on a separately approved isolated database with bot/API writers offline. Record
+the export location, source and destination, intended document scope, expected
+counts and rollback checkpoint. Confirm the dry-run outcome and obtain explicit
+approval before any production import or overwrite. This phase performs no
+production import and creates no cloud resources.

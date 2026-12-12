@@ -132,15 +132,16 @@ Status is based on repository inspection, not assumptions from UI labels. “Exi
 - **Acceptance:** templates can be reused across guilds without cross-guild data leakage.
 
 ### Phase 1.4 – Security, privacy, reliability and migration readiness
-- **Status:** protected mutations now verify current Discord access and enforce an actor-and-guild rate limit. Guild discovery rechecks each listed guild. Public liveness and readiness responses expose no guild or bot metadata. CI starts the API as a non-root user and challenges the HTTP routes without cloud credentials. Scheduler claims use a compare-and-set transition and only retry interrupted data-only work. Interrupted bot queue claims are reported as unknown outcomes without replay. Backup rehearsal and final review are pending.
-- [ ] Complete cross-guild authorization and data-isolation review.
-- [ ] Add rate limits, audit trails, retention controls and safe backup/restore.
+- **Status:** protected mutations now verify current Discord access and enforce an actor-and-guild rate limit. Guild discovery rechecks each listed guild. Public liveness and readiness responses expose no guild or bot metadata. CI starts the API as a non-root user and challenges the HTTP routes without cloud credentials. Scheduler claims use a compare-and-set transition and only retry interrupted data-only work. Interrupted bot queue claims are reported as unknown outcomes without replay. Guild exports require fresh access and are audited. Shorter audit-log retention requires explicit confirmation. A validated configuration-only restore rehearsal writes exclusively to a new local file. Live recovery and deployment are tracked in Phase 1.5.
+- [x] Complete cross-guild authorization and data-isolation review.
+- [x] Add rate limits, audit trails, retention controls and an isolated backup restore rehearsal.
 - [x] Verify scheduler recovery, queue retries, idempotency and bot restart behavior in automated tests. Live restart verification is tracked in Phase 1.5.
 - [x] Add health/readiness diagnostics and structured operational logs.
 - [x] Validate non-root container startup and HTTP portability in isolated CI without changing hosting.
 - **Acceptance:** documented threat model, tested recovery and no known cross-guild access path.
 
 ### Phase 1.5 – Final end-to-end QA and release
+- [ ] Verify Phase 1.4 in a test deployment. Test access revocation on a second guild, non-root container readiness against the target service, restart recovery for pending and interrupted work, and a dry-run guild backup export and local restore. Rehearse Cloud Run revision rollback and verify scheduled Discord sanctions and announcements separately from database-only recovery.
 - [ ] Verify Phase 1.3 across two live guilds. Export a configured template from one, import it into the other, inspect the JSON for guild-specific data, and verify starters only load into the editor. Enable an exact-message and a member-join rule as owner, inspect sent and failed results, and exercise duplicate events, cross-guild channel rejection, bot/webhook loop protection and disablement.
 - [ ] Verify Phase 1.2 in two live guilds. Create the same name with different text/embed responses, test HTTPS links and mention suppression, publish and exercise channel, role and permission denial, then edit and unpublish. Test a safe self-role grant/revoke as an authorized actor and verify audit records and denial for a privileged role.
 - [ ] Verify Phase 1.1 across two live guilds. Toggle a module and one of its command roots in one guild only, verify Discord registration and stale interaction denial, then confirm dependency cancellation and the explicit cascade. New guilds must have no legacy module enabled.

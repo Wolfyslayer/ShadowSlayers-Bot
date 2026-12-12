@@ -5,7 +5,7 @@ import { useLocale } from '../../lib/LocaleProvider';
 
 interface LoggingViewProps {
   guild: GuildState;
-  onSaveLogging: (payload: { enabled: boolean; retentionDays: number }) => Promise<void>;
+  onSaveLogging: (payload: { enabled: boolean; retentionDays: number; confirmedFromRetentionDays?: number }) => Promise<void>;
 }
 
 export const LoggingView: React.FC<LoggingViewProps> = ({ guild, onSaveLogging }) => {
@@ -32,7 +32,11 @@ export const LoggingView: React.FC<LoggingViewProps> = ({ guild, onSaveLogging }
     setError(null);
     setFeedback(null);
     try {
-      await onSaveLogging({ enabled, retentionDays });
+      const shortened = retentionDays < guild.logging.retentionDays;
+      if (shortened && !window.confirm(t('Confirm shorter retention after exporting a backup. Older logs will be removed.'))) return;
+      await onSaveLogging({
+        enabled, retentionDays, confirmedFromRetentionDays: shortened ? guild.logging.retentionDays : undefined,
+      });
       setFeedback(t('Logging configuration saved.'));
     } catch (err) {
       setError(err instanceof Error ? t(err.message) : t('Save failed'));
