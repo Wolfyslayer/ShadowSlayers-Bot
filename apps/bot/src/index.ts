@@ -230,18 +230,27 @@ export class ShadowSlayersBotClient {
         return this.publishRulesToDiscord(liveGuild, command.payload);
       case 'moderation.execute':
         return this.executeLiveModeration(liveGuild, command.payload, command.actorUserId);
-      case 'command.execute':
+      case 'command.execute': {
+        const actor = await liveGuild.members.fetch({ user: command.actorUserId, force: true });
+        const access = {
+          id: liveGuild.id, name: liveGuild.name, owner: liveGuild.ownerId === actor.id,
+          permissions: actor.permissions.bitfield.toString(), roleIds: [...actor.roles.cache.keys()],
+        };
         return executeSlashCommand(command.payload.command, {
           guildId: command.guildId,
           actorUserId: command.payload.actorUserId,
           actorUsername: command.payload.actorUsername,
           actorRank: command.payload.actorRank,
+          authorizeCapability: (capability, name, guild) =>
+            hasDiscordDashboardCapability(access, capability, name) &&
+            allowsGuildRolePolicy(guild, access, capability),
           locale: command.payload.locale,
           channelName: command.payload.channelName,
           args: command.payload.args,
           db: this.db,
           discordExecutor: this.buildDiscordExecutor(liveGuild, command.actorUserId),
         });
+      }
       default: {
         const exhaustive: never = command;
         throw new Error(`Unsupported bot command: ${String(exhaustive)}`);
@@ -665,10 +674,13 @@ export class ShadowSlayersBotClient {
   ): Promise<{ ok: boolean; error?: string }> {
     try {
       const actor = await liveGuild.members.fetch({ user: actorUserId, force: true });
-      if (!hasDiscordDashboardCapability({
+      const access = {
         id: liveGuild.id, name: liveGuild.name, owner: liveGuild.ownerId === actor.id,
-        permissions: actor.permissions.bitfield.toString(),
-      }, 'moderation.execute', params.action)) {
+        permissions: actor.permissions.bitfield.toString(), roleIds: [...actor.roles.cache.keys()],
+      };
+      const guild = await this.db.getGuild(liveGuild.id);
+      if (!guild || !allowsGuildRolePolicy(guild, access, 'moderation.execute') ||
+          !hasDiscordDashboardCapability(access, 'moderation.execute', params.action)) {
         return { ok: false, error: 'The acting member lacks the required Discord moderation permission.' };
       }
       const botMember = liveGuild.members.me ?? (await liveGuild.members.fetchMe());
@@ -1288,15 +1300,20 @@ export class ShadowSlayersBotClient {
           ? [...interaction.member.roles.cache.values()].map((r) => r.name)
           : [];
       const actorRank = resolveClanRankFromRoleNames(memberRoles);
-      const authorizeCapability = (capability: PermissionCapability, command: string) => {
+      const authorizeCapability = (capability: PermissionCapability, command: string, guild: GuildState) => {
         const permissions = interaction.memberPermissions;
         if (!liveGuild || !permissions) return false;
-        return hasDiscordDashboardCapability({
+        const access = {
           id: guildId,
           name: liveGuild.name,
           owner: liveGuild.ownerId === interaction.user.id,
           permissions: permissions.bitfield.toString(),
-        }, capability, command);
+          roleIds: Array.isArray(interaction.member?.roles)
+            ? interaction.member.roles
+            : interaction.member && 'cache' in interaction.member.roles
+              ? [...interaction.member.roles.cache.keys()] : [],
+        };
+        return hasDiscordDashboardCapability(access, capability, command) && allowsGuildRolePolicy(guild, access, capability);
       };
 
       if (interaction.isButton()) {
@@ -1491,5 +1508,5 @@ export class ShadowSlayersBotClient {
   }
 }
 import { executeMemberRoleChanges } from './services/member-role-changes.ts';
-import { hasDiscordDashboardCapability } from '../../../packages/permissions/src/discord-guild-access.ts';
+import { allowsGuildRolePolicy, hasDiscordDashboardCapability } from '../../../packages/permissions/src/discord-guild-access.ts';
 import type { PermissionCapability } from '../../../packages/permissions/src/hierarchy.ts';

@@ -97,7 +97,7 @@ export interface CommandExecutionContext {
   actorUserId: string;
   actorUsername: string;
   actorRank: ClanRankName | null;
-  authorizeCapability?: (capability: PermissionCapability, command: string) => boolean;
+  authorizeCapability?: (capability: PermissionCapability, command: string, guild: GuildState) => boolean;
   locale: string;
   channelName: string;
   args: Record<string, string | number | boolean>;
@@ -848,7 +848,7 @@ export async function executeSlashCommand(
 
   const can = (capability: PermissionCapability) =>
     ctx.authorizeCapability
-      ? ctx.authorizeCapability(capability, normalized)
+      ? ctx.authorizeCapability(capability, normalized, guild)
       : guild.modules.clan && hasCapability(ctx.actorRank, capability);
   if (!isSelfOnboarding && !can(descriptor.requiredCapability)) {
     return {
