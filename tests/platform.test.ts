@@ -467,6 +467,7 @@ test('Ephemeral /setup excludes 👑 Shadow King, enforces initiator lock, retry
   const tmpFile = path.join(os.tmpdir(), `shadowslayers-setup-${Date.now()}.json`);
   const db = new LocalPersistentAdapter(tmpFile, 'guild-mock-1');
   await db.init();
+  await db.saveGuild(createInitialGuildSeed('guild-mock-1'));
 
   const mockGuild = createMockDiscordGuild({
     roles: [{ id: 'r-everyone', name: '@everyone', position: 0, mentionable: false }],
@@ -479,18 +480,24 @@ test('Ephemeral /setup excludes 👑 Shadow King, enforces initiator lock, retry
     guildId: 'guild-mock-1',
     actorUserId: 'other-user-2',
     actorUsername: 'Intruder',
-    actorRank: '🛡️ Shadow Council',
+    authorize: () => true,
     discordGuild: mockGuild,
     db,
   });
   assert.equal(hijacked.ok, false);
   assert.match(hijacked.content, /Only the initiating administrator/);
 
+  const crossGuild = await handleSetupButtonAction(`setup:missing:${session.id}`, {
+    guildId: 'other-guild', actorUserId: 'admin-1', actorUsername: 'AldricShadow',
+    authorize: () => true, discordGuild: mockGuild, db,
+  });
+  assert.equal(crossGuild.ok, false);
+
   const partialRes = await handleSetupButtonAction(`setup:missing:${session.id}`, {
     guildId: 'guild-mock-1',
     actorUserId: 'admin-1',
     actorUsername: 'AldricShadow',
-    actorRank: '👑 Shadow King',
+    authorize: () => true,
     discordGuild: mockGuild,
     db,
   });

@@ -1327,7 +1327,7 @@ export class ShadowSlayersBotClient {
             guildId,
             actorUserId: interaction.user.id,
             actorUsername: interaction.user.username,
-            actorRank,
+            authorize: (guild) => authorizeCapability('discovery.apply', 'setup', guild),
             discordGuild: liveGuild as unknown as GuildLike,
             db: this.db,
           });
@@ -1387,7 +1387,7 @@ export class ShadowSlayersBotClient {
           guildId,
           actorUserId: interaction.user.id,
           actorUsername: interaction.user.username,
-          actorRank,
+          authorize: (guild) => authorizeCapability('discovery.apply', 'setup', guild),
           discordGuild: liveGuild as unknown as GuildLike,
           db: this.db,
         });

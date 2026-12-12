@@ -65,6 +65,7 @@ Status is based on repository inspection, not assumptions from UI labels. “Exi
 - **Tests:** automated dashboard guild method/path contract and critical route-declaration checks, command capability and bot-offline regression tests. These are static and local checks; live acceptance belongs to Phase 1.5.
 
 ### Phase 0.8 – Generic guild model and modular bot foundation
+- Legacy setup interactions enforce native Discord capability and guild role rules. Confirmation sessions are bound to the initiating user and guild.
 - The API and owner-only dashboard editor support guild-scoped capability allowlists by Discord role ID. Direct slash commands, dashboard-queued commands and live moderation enforce the rules alongside native permissions. Remaining legacy interactions are under review.
 - Pin the Firebase Admin transitive database compatibility package to the latest Node 22-compatible release in its supported range. CI now builds the actual API container and checks its bundled entry point without deployment credentials.
 - The module catalog owns both command-category and individual command-root assignments.
