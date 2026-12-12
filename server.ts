@@ -1,3 +1,5 @@
+import { customCommandLimit, customCommandName, customCommandSchema, renderCustomCommand } from './packages/shared/src/custom-command.ts';
+import { issueCommandPreview, verifyCommandPreview } from './packages/shared/src/custom-command-publication.ts';
 import crypto from 'crypto';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { loadEnv } from './packages/config/src/env.ts';
@@ -2629,6 +2631,127 @@ async function bootstrap() {
       return;
     }
     res.json({ result: command.result });
+  });
+
+  app.get('/api/guild/:guildId/custom-commands', requireAuth('settings.manage'), async (req, res) => {
+    const guild = await db.getGuild(req.params.guildId);
+    if (!guild) {
+      res.status(404).json({ error: 'Guild not found' });
+      return;
+    }
+    res.json({ commands: guild.customCommands ?? [], limit: customCommandLimit });
+  });
+
+  app.put('/api/guild/:guildId/custom-commands/:name', requireAuth('settings.manage'), async (req: AuthenticatedRequest, res) => {
+    const name = customCommandName.safeParse(req.params.name);
+    const definition = customCommandSchema.safeParse(req.body?.definition);
+    if (!name.success || !definition.success || name.data === 'setup' || configurableCommandRoots.includes(name.data)) {
+      res.status(400).json({ error: 'Invalid command definition or reserved name.', issues: definition.error?.issues });
+      return;
+    }
+    const guild = await db.getGuild(req.params.guildId);
+    if (!guild) {
+      res.status(404).json({ error: 'Guild not found' });
+      return;
+    }
+    const commands = guild.customCommands ?? [];
+    const current = commands.find(command => command.name === name.data);
+    if ((current?.draft.revision ?? null) !== req.body?.expectedRevision || (!current && commands.length >= customCommandLimit)) {
+      res.status(409).json({ error: 'The draft changed or the command limit was reached.' });
+      return;
+    }
+    const command = { ...current, name: name.data, draft: { revision: crypto.randomUUID(), definition: definition.data } };
+    guild.customCommands = [...commands.filter(item => item.name !== name.data), command];
+    try {
+      await db.saveGuild(guild);
+    } catch (error) {
+      if (!(error instanceof GuildWriteConflict)) throw error;
+      res.status(409).json({ error: 'The guild changed. Reload the draft before saving.' });
+      return;
+    }
+    await recordDashboardAudit(guild.guildId, req.sessionUser!, 'config_change', null, command.name, 'Saved custom command draft.');
+    res.json({ command });
+  });
+
+  app.post('/api/guild/:guildId/custom-commands/:name/preview', requireAuth('settings.manage'), async (req: AuthenticatedRequest, res) => {
+    const guild = await db.getGuild(req.params.guildId);
+    const command = guild?.customCommands?.find(item => item.name === req.params.name);
+    if (!guild || !command || command.draft.revision !== req.body?.revision) {
+      res.status(409).json({ error: 'Save the latest command draft before previewing.' });
+      return;
+    }
+    const actor = req.sessionUser!;
+    const { revision, definition } = command.draft;
+    const receipt = issueCommandPreview({ guildId: guild.guildId, userId: actor.userId, name: command.name, revision }, SESSION_KEY);
+    const response = renderCustomCommand(definition, { user: actor.username, server: guild.guildName, channel: 'preview' });
+    res.json({ receipt, response, visibility: definition.visibility, link: definition.link, action: definition.action });
+  });
+
+  app.post('/api/guild/:guildId/custom-commands/:name/publication', requireAuth('settings.manage'), async (req: AuthenticatedRequest, res) => {
+    const guild = await db.getGuild(req.params.guildId);
+    const command = guild?.customCommands?.find(item => item.name === req.params.name);
+    const { publish, revision, receipt } = req.body ?? {};
+    if (!guild || !command || typeof publish !== 'boolean') {
+      res.status(400).json({ error: 'Invalid command publication request.' });
+      return;
+    }
+    const actor = req.sessionUser!;
+    if (publish) {
+      const current = command.draft;
+      if (current.revision !== revision || !verifyCommandPreview(receipt, {
+        guildId: guild.guildId, userId: actor.userId, name: command.name, revision: current.revision,
+      }, SESSION_KEY)) {
+        res.status(409).json({ error: 'Preview the current draft again before publishing.' });
+        return;
+      }
+      const { access, action } = current.definition;
+      if (action || access.roleIds.length || access.channelIds.length) {
+        try {
+          const headers = { Authorization: `Bot ${env.discordBotToken}` };
+          const base = `https://discord.com/api/v10/guilds/${guild.guildId}`;
+          const readDiscordList = async (path: string): Promise<{ id: string; managed?: boolean }[]> => {
+            const response = await fetch(`${base}/${path}`, { headers, signal: AbortSignal.timeout(6000) });
+            if (!response.ok) throw new Error('Discord resource validation failed.');
+            return response.json();
+          };
+          const [roles, channels, actorAccess] = await Promise.all([
+            action || access.roleIds.length ? readDiscordList('roles') : [],
+            access.channelIds.length ? readDiscordList('channels') : [],
+            action ? fetchLiveDiscordGuildAccess(guild.guildId, actor.userId, true) : null,
+          ]);
+          if (action && !actorAccess?.owner) {
+            res.status(403).json({ error: 'Only the Discord server owner may publish role actions.' });
+            return;
+          }
+          if (access.roleIds.some(id => !roles.some(role => role.id === id)) ||
+              access.channelIds.some(id => !channels.some(channel => channel.id === id)) ||
+              (action && !roles.some(role => role.id === action.roleId && !role.managed && role.id !== guild.guildId))) {
+            res.status(400).json({ error: 'Choose existing roles and channels from this server.' });
+            return;
+          }
+        } catch {
+          res.status(503).json({ error: 'Could not verify the selected Discord resources. Retry shortly.' });
+          return;
+        }
+      }
+      command.published = current;
+    } else {
+      if (!command.published || command.published.revision !== revision) {
+        res.status(409).json({ error: 'The published version changed. Reload before unpublishing.' });
+        return;
+      }
+      delete command.published;
+    }
+    try {
+      await db.saveGuild(guild);
+    } catch (error) {
+      if (!(error instanceof GuildWriteConflict)) throw error;
+      res.status(409).json({ error: 'The guild changed. Reload before changing publication.' });
+      return;
+    }
+    await recordDashboardAudit(guild.guildId, actor, 'config_change', null, command.name,
+      publish ? 'Published custom command version.' : 'Unpublished custom command.', { revision });
+    res.json({ command });
   });
 
   app.patch('/api/guild/:guildId/settings', requireAuth('settings.manage'), async (req: AuthenticatedRequest, res) => {

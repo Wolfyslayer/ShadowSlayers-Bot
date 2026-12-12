@@ -30,3 +30,16 @@ test('custom command access requires matching channel, role and permissions toge
   assert.equal(allowsCustomCommand(command, channelId, new Set(), () => true), false);
   assert.equal(allowsCustomCommand(command, channelId, new Set([guildRole]), () => false), false);
 });
+
+test('publication receipts are scoped to the exact user, guild, command and unexpired draft', async () => {
+  const { issueCommandPreview, verifyCommandPreview } = await import('../packages/shared/src/custom-command-publication.ts');
+  const scope = { guildId: 'guild', userId: 'user', name: 'hello', revision: 'draft' };
+  const secret = 'fixture-preview-key';
+  const now = 1760000000000;
+  const receipt = issueCommandPreview(scope, secret, now);
+  assert.equal(verifyCommandPreview(receipt, scope, secret, now), true);
+  for (const key of Object.keys(scope) as (keyof typeof scope)[]) {
+    assert.equal(verifyCommandPreview(receipt, { ...scope, [key]: 'other' }, secret, now), false);
+  }
+  assert.equal(verifyCommandPreview(receipt, scope, secret, now + 300_000), false);
+});
