@@ -1,3 +1,4 @@
+import { templateChannelAssignments, templateChannelModules } from '../../../packages/shared/src/server-template.ts';
 import { applyServerTemplate, previewServerTemplate, readTemplateInventory } from './services/server-template.ts';
 import crypto from 'crypto';
 import {
@@ -200,8 +201,9 @@ export class ShadowSlayersBotClient {
             !allowsGuildRolePolicy(guild, access, 'settings.manage')) {
           throw new Error('Server settings permission is required.');
         }
+        const assignments = templateChannelAssignments(draft.template, guild.modules, guild.moduleChannelIds ?? {});
         if (command.operation === 'serverTemplate.preview') {
-          return previewServerTemplate(draft, await readTemplateInventory(liveGuild));
+          return previewServerTemplate(draft, await readTemplateInventory(liveGuild), assignments);
         }
 
         const required = new Set([PermissionFlagsBits.ManageChannels, PermissionFlagsBits.ManageRoles]);
@@ -216,7 +218,30 @@ export class ShadowSlayersBotClient {
         if (!actor.permissions.has([...required]) || !bot.permissions.has([...required])) {
           throw new Error('Both the actor and bot need Manage Channels, Manage Roles, and all permissions used by the template.');
         }
-        const result = await applyServerTemplate(liveGuild, draft, command.payload.fingerprint);
+        const result = await applyServerTemplate(liveGuild, draft, command.payload.fingerprint, assignments);
+        if (result.status === 'complete' && assignments.length) {
+          const latest = await this.db.getGuild(guild.guildId);
+          // Keep the Discord result visible if the settings changed during execution.
+          result.assignmentsSaved = false;
+          if (latest?.serverTemplateDraft?.revision === draft.revision && assignments.every(({ purpose, previousId }) =>
+            (latest.moduleChannelIds?.[purpose] ?? null) === previousId &&
+            latest.modules[templateChannelModules[purpose]])) {
+            const ids = { ...latest.moduleChannelIds };
+            for (const { purpose, key } of assignments) {
+              const entry = result.entries.find(item => item.kind === 'text' && item.key === key);
+              if (!entry?.id) throw new Error('The confirmed text channel could not be resolved.');
+              ids[purpose] = entry.id;
+            }
+            latest.moduleChannelIds = ids;
+            try {
+              await this.db.saveGuild(latest);
+              result.assignmentsSaved = true;
+            } catch (error) {
+              if (!(error instanceof GuildWriteConflict)) throw error;
+            }
+          }
+          if (!result.assignmentsSaved) result.status = 'partial';
+        }
         await this.db.appendAuditLog(command.guildId, {
           id: `template-${command.id}`, guildId: command.guildId, category: 'config_change', summary: 'Applied server template',
           details: { status: result.status, created: result.entries.filter(entry => entry.status === 'created').length },

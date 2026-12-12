@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { serverTemplateSchema } from '../packages/shared/src/server-template.ts';
+import { serverTemplateSchema, templateChannelAssignments } from '../packages/shared/src/server-template.ts';
 
 test('server templates accept an empty canvas and explicitly referenced categories and roles', () => {
   const empty = { version: 1, roles: [], channels: [] };
@@ -35,4 +35,20 @@ test('server templates reject privileged permissions and unsafe or unresolved re
   assert.deepEqual((references.error?.issues ?? []).map(issue => issue.path.join('.')), [
     'channels.0.parent', 'channels.0.topic', 'channels.0.overwrites.0.role', 'channels.0.overwrites.0',
   ]);
+});
+
+test('module channel assignments require enabled modules and text channels in the draft', () => {
+  const template = serverTemplateSchema.parse({
+    version: 1, roles: [],
+    channels: [{ key: 'help', kind: 'text', name: 'help', overwrites: [] }],
+    targets: { tickets: 'help' },
+  });
+  assert.throws(() => templateChannelAssignments(template, { tickets: false }, {}), /Enable the selected module/);
+  assert.deepEqual(templateChannelAssignments(template, { tickets: true }, { tickets: 'existing-id' }), [
+    { purpose: 'tickets', key: 'help', previousId: 'existing-id' },
+  ]);
+  assert.equal(serverTemplateSchema.safeParse({ ...template, targets: { tickets: 'foreign-channel' } }).success, false);
+  assert.equal(serverTemplateSchema.safeParse({
+    ...template, channels: [{ ...template.channels[0], kind: 'voice' }],
+  }).success, false);
 });

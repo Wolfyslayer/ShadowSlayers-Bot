@@ -678,6 +678,7 @@ export interface GuildModulesConfig {
 }
 
 export interface GuildState {
+  moduleChannelIds?: import('./server-template.ts').TemplateChannelTargets;
   serverTemplateDraft?: import('./server-template.ts').ServerTemplateDraft;
   installationWelcomeAttemptedAt?: string;
   rolePolicy?: import('../../permissions/src/discord-guild-access.ts').GuildRolePolicy;

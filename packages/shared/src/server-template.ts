@@ -24,6 +24,38 @@ const channel = z.strictObject({
   overwrites: z.array(overwrite).max(51),
 });
 
+export const templateChannelModules = { welcome: 'onboarding', logs: 'logging', moderation: 'moderation', tickets: 'tickets', recruitment: 'recruitment', community: 'community' } as const;
+export type TemplateChannelPurpose = keyof typeof templateChannelModules;
+export type TemplateChannelTargets = Partial<Record<TemplateChannelPurpose, string>>;
+
+const channelTargets = z.strictObject({
+  welcome: templateKey.optional(),
+  logs: templateKey.optional(),
+  moderation: templateKey.optional(),
+  tickets: templateKey.optional(),
+  recruitment: templateKey.optional(),
+  community: templateKey.optional(),
+});
+
+export interface TemplateChannelAssignment {
+  purpose: TemplateChannelPurpose;
+  key: string;
+  previousId: string | null;
+}
+
+export function templateChannelAssignments(
+  template: Pick<ServerTemplate, 'targets'>,
+  enabled: Partial<Record<typeof templateChannelModules[TemplateChannelPurpose], boolean>>,
+  current: TemplateChannelTargets,
+): TemplateChannelAssignment[] {
+  return (Object.keys(templateChannelModules) as TemplateChannelPurpose[]).flatMap(purpose => {
+    const key = template.targets?.[purpose];
+    if (!key) return [];
+    if (!enabled[templateChannelModules[purpose]]) throw new Error('Enable the selected module or remove its channel assignment.');
+    return [{ purpose, key, previousId: current[purpose] ?? null }];
+  });
+}
+
 export const serverTemplateSchema = z.strictObject({
   version: z.literal(1),
   roles: z.array(z.strictObject({
@@ -32,7 +64,8 @@ export const serverTemplateSchema = z.strictObject({
     permissions: permissionList,
   })).max(50),
   channels: z.array(channel).max(100),
-}).superRefine(({ roles, channels }, context) => {
+  targets: channelTargets.optional(),
+}).superRefine(({ roles, channels, targets }, context) => {
   const roleKeys = new Set(roles.map(role => role.key));
   const channelsByKey = new Map(channels.map(channel => [channel.key, channel]));
   if (roleKeys.size !== roles.length) {
@@ -40,6 +73,11 @@ export const serverTemplateSchema = z.strictObject({
   }
   if (channelsByKey.size !== channels.length) {
     context.addIssue({ code: 'custom', path: ['channels'], message: 'Channel keys must be unique.' });
+  }
+  for (const [purpose, key] of Object.entries(targets ?? {})) {
+    if (channelsByKey.get(key)?.kind !== 'text') {
+      context.addIssue({ code: 'custom', path: ['targets', purpose], message: 'Select a text channel from this template.' });
+    }
   }
   for (const [index, channel] of channels.entries()) {
     if (channel.parent && (channel.kind === 'category' || channelsByKey.get(channel.parent)?.kind !== 'category')) {
@@ -88,10 +126,12 @@ export type TemplatePlanEntry = {
 export interface ServerTemplatePreview {
   revision: string;
   fingerprint: string;
+  assignments: TemplateChannelAssignment[];
   entries: TemplatePlanEntry[];
 }
 
 export interface ServerTemplateResult {
   status: 'complete' | 'partial' | 'stale' | 'conflict';
+  assignmentsSaved?: boolean;
   entries: { key: string; kind: TemplatePlanEntry['kind']; status: 'created' | 'kept' | 'failed' | 'skipped'; id?: string }[];
 }

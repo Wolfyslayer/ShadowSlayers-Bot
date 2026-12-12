@@ -849,7 +849,7 @@ export default function App() {
               )}
 
               {activeTab === 'server-template' && (
-                <ServerTemplateView key={guildId} guildId={guildId} token={token} />
+                <ServerTemplateView key={guildId} guildId={guildId} token={token} modules={data.guild.modules} />
               )}
 
               {activeTab === 'settings' && (

@@ -1,12 +1,13 @@
+import type { GuildModulesConfig } from '../../../packages/shared/src/types';
 import { useEffect, useState } from 'react';
-import { serverTemplateSchema, templatePermission, type ServerTemplate, type ServerTemplateDraft, type ServerTemplatePreview, type ServerTemplateResult } from '../../../packages/shared/src/server-template';
+import { serverTemplateSchema, templateChannelModules, templatePermission, type TemplateChannelPurpose, type ServerTemplate, type ServerTemplateDraft, type ServerTemplatePreview, type ServerTemplateResult } from '../../../packages/shared/src/server-template';
 import { apiRequest } from '../../lib/api';
 import { useLocale } from '../../lib/LocaleProvider';
 
 const empty: ServerTemplate = { version: 1, roles: [], channels: [] };
 type Channel = ServerTemplate['channels'][number];
 
-export function ServerTemplateView({ guildId, token }: { guildId: string; token: string }) {
+export function ServerTemplateView({ guildId, token, modules }: { guildId: string; token: string; modules: GuildModulesConfig }) {
   const { t } = useLocale();
   const [template, setTemplate] = useState(empty);
   const [revision, setRevision] = useState<string | null>(null);
@@ -53,6 +54,7 @@ export function ServerTemplateView({ guildId, token }: { guildId: string; token:
   const removeChannel = (key: string) => {
     setTemplate(current => ({
       ...current,
+      targets: Object.fromEntries(Object.entries(current.targets ?? {}).filter(([, channelKey]) => channelKey !== key)),
       channels: current.channels.filter(channel => channel.key !== key)
         .map(channel => channel.parent === key ? { ...channel, parent: undefined } : channel),
     }));
@@ -136,6 +138,11 @@ export function ServerTemplateView({ guildId, token }: { guildId: string; token:
     setNotice('');
   };
 
+  const purposes = Object.keys(templateChannelModules) as TemplateChannelPurpose[];
+  const purposeLabels = {
+    welcome: t('Welcome'), logs: t('Logs'), moderation: t('Moderation'),
+    tickets: t('Tickets'), recruitment: t('Recruitment'), community: t('Community'),
+  };
   return (
     <section className="app-panel space-y-4 p-4">
       <h2 className="text-xl font-semibold">{t('Server template')}</h2>
@@ -240,6 +247,27 @@ export function ServerTemplateView({ guildId, token }: { guildId: string; token:
             </button>
           </fieldset>
         ))}
+        {purposes.some(purpose => modules[templateChannelModules[purpose]] || template.targets?.[purpose]) && (
+          <fieldset className="space-y-2 rounded border border-white/10 p-3">
+            <legend>{t('Module channels')}</legend>
+            {purposes.filter(purpose => modules[templateChannelModules[purpose]] || template.targets?.[purpose]).map(purpose => (
+              <label className="block" key={purpose}>
+                {purposeLabels[purpose]}
+                <select className="app-input block w-full" value={template.targets?.[purpose] ?? ''} onChange={event => {
+                  const value = event.target.value || undefined;
+                  setTemplate(current => ({ ...current, targets: { ...current.targets, [purpose]: value } }));
+                }}>
+                  <option value="">{t('Keep current assignment')}</option>
+                  {template.channels.filter(channel => channel.kind === 'text').map(channel => (
+                    <option disabled={!modules[templateChannelModules[purpose]]} key={channel.key} value={channel.key}>
+                      {channel.name || t('Text channel')}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))}
+          </fieldset>
+        )}
         <button type="button" className="ss-button-primary" onClick={() => void save()}>{t('Save template draft')}</button>
         <button type="button" className="ss-button-secondary" disabled={!revision || !unchanged}
           onClick={() => void requestPreview()}>{t('Preview Discord changes')}</button>
@@ -268,9 +296,15 @@ export function ServerTemplateView({ guildId, token }: { guildId: string; token:
                 );
               })}
             </ul>
+            {preview.assignments.map(({ purpose, key, previousId }) => (
+              <p key={purpose}>
+                {purposeLabels[purpose]} · {previousId && <>{previousId} → </>}
+                {template.channels.find(channel => channel.key === key)?.name}
+              </p>
+            ))}
             {preview.entries.some(entry => entry.action === 'conflict') && <p>{t('Resolve conflicts in the draft before applying.')}</p>}
-            {preview.entries.some(entry => entry.action === 'create') && !preview.entries.some(entry => entry.action === 'conflict') && (
-              <button type="button" className="ss-button-primary" onClick={() => void apply()}>{t('Confirm and create in Discord')}</button>
+            {(preview.assignments.length > 0 || preview.entries.some(entry => entry.action === 'create')) && !preview.entries.some(entry => entry.action === 'conflict') && (
+              <button type="button" className="ss-button-primary" onClick={() => void apply()}>{t('Confirm template changes')}</button>
             )}
           </section>
         )}
@@ -282,6 +316,7 @@ export function ServerTemplateView({ guildId, token }: { guildId: string; token:
               stale: 'Discord changed. Preview again before retrying.',
               conflict: 'Resolve conflicts in the draft before applying.',
             }[result.status])}</p>
+            {result.assignmentsSaved === false && <p>{t('Module channel assignments were not saved.')}</p>}
             <ul>
               {result.entries.map(entry => (
                 <li key={`${entry.kind}-${entry.key}`}>

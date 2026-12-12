@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { ChannelType, OverwriteType, PermissionsBitField, type Guild } from 'discord.js';
-import type { ServerTemplateDraft, ServerTemplatePreview, ServerTemplateResult, TemplatePlanEntry } from '../../../../packages/shared/src/server-template.ts';
+import type { ServerTemplateDraft, ServerTemplatePreview, ServerTemplateResult, TemplateChannelAssignment, TemplatePlanEntry } from '../../../../packages/shared/src/server-template.ts';
 
 const channelTypes = { category: ChannelType.GuildCategory, text: ChannelType.GuildText, voice: ChannelType.GuildVoice } as const;
 const permissions = (values: ConstructorParameters<typeof PermissionsBitField>[0]) => new PermissionsBitField(values).bitfield;
@@ -24,7 +24,7 @@ function expectedOverwrites(channel: DraftChannel, guildId: string, ids: Readonl
   }));
 }
 
-export function previewServerTemplate(draft: ServerTemplateDraft, inventory: TemplateInventory): ServerTemplatePreview {
+export function previewServerTemplate(draft: ServerTemplateDraft, inventory: TemplateInventory, assignments: TemplateChannelAssignment[] = []): ServerTemplatePreview {
   const { template } = draft;
   const entries: TemplatePlanEntry[] = [];
   const roleIds = new Map<string, string>();
@@ -65,8 +65,8 @@ export function previewServerTemplate(draft: ServerTemplateDraft, inventory: Tem
     entries.push({ key: channel.key, kind: channel.kind, name: channel.name, action, ...(action === 'keep' ? { id: existing.id } : {}) });
   }
 
-  const fingerprint = createHash('sha256').update(JSON.stringify([inventory.guildId, draft, entries])).digest('hex');
-  return { revision: draft.revision, fingerprint, entries };
+  const fingerprint = createHash('sha256').update(JSON.stringify([inventory.guildId, draft.revision, entries, assignments])).digest('hex');
+  return { revision: draft.revision, fingerprint, entries, assignments };
 }
 
 export async function readTemplateInventory(guild: Guild): Promise<TemplateInventory> {
@@ -86,8 +86,8 @@ export async function readTemplateInventory(guild: Guild): Promise<TemplateInven
   };
 }
 
-export async function applyServerTemplate(guild: Guild, draft: ServerTemplateDraft, fingerprint: string): Promise<ServerTemplateResult> {
-  const preview = previewServerTemplate(draft, await readTemplateInventory(guild));
+export async function applyServerTemplate(guild: Guild, draft: ServerTemplateDraft, fingerprint: string, assignments: TemplateChannelAssignment[] = []): Promise<ServerTemplateResult> {
+  const preview = previewServerTemplate(draft, await readTemplateInventory(guild), assignments);
   if (preview.fingerprint !== fingerprint) return { status: 'stale', entries: [] };
   if (preview.entries.some(entry => entry.action === 'conflict')) return { status: 'conflict', entries: [] };
   const roles = new Map<string, string>();
