@@ -936,6 +936,10 @@ async function bootstrap() {
       res.status(404).json({ error: 'Guild not found' });
       return;
     }
+    if (!guild.modules.clan) {
+      res.status(403).json({ error: 'Legacy server setup requires the clan module.' });
+      return;
+    }
     if (req.body?.confirmed !== true) {
       res.status(400).json({ error: 'Explicit administrator confirmation is required before applying setup changes.' });
       return;

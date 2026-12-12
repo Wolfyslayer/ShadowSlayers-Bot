@@ -67,7 +67,7 @@ export const ServerManagementView: React.FC<ServerManagementViewProps> = ({
   };
 
   const handleConfirm = async () => {
-    if (!explicitConfirm) return;
+    if (!explicitConfirm || !guild.modules.clan) return;
     setBusy(true);
     setFeedback(null);
     setError(null);
@@ -217,7 +217,7 @@ export const ServerManagementView: React.FC<ServerManagementViewProps> = ({
             <button
               type="button"
               onClick={handleConfirm}
-              disabled={!explicitConfirm || busy}
+              disabled={!guild.modules.clan || !explicitConfirm || busy}
               className="px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-40 text-slate-950 font-semibold text-sm flex items-center gap-2 cursor-pointer whitespace-nowrap"
             >
               <CheckCircle2 className="w-4 h-4" />

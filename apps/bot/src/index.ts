@@ -35,6 +35,7 @@ import {
 import {
   CLAN_RANK_ORDER,
   type ClanRankName,
+  type GuildState,
   type ModerationActionType,
   type RolePanel,
   type ServerDiscoverySnapshot,
@@ -358,20 +359,24 @@ export class ShadowSlayersBotClient {
     const guild = (await this.db.getGuild(discordGuild.id)) ??
       createEmptyGuild(discordGuild.id, discordGuild.name);
     guild.guildName = discordGuild.name;
-    guild.discovery = discoverLiveDiscordGuild(discordGuild as unknown as GuildLike, guild.discovery, guild.modules.discovery);
+    guild.discovery = discoverLiveDiscordGuild(discordGuild as unknown as GuildLike, guild.discovery, guild.modules.discovery && guild.modules.clan);
     const complete = discordGuild.available && liveMembers.size === discordGuild.memberCount;
     const records = new Map(guild.members.map((member) => [
       member.userId,
       complete && !liveMembers.has(member.userId) ? markMemberDeparted(member) : member,
     ]));
     for (const member of liveMembers.values()) {
-      records.set(member.id, this.createLiveMemberRecord(member, records.get(member.id)));
+      records.set(member.id, this.createLiveMemberRecord(member, guild, records.get(member.id)));
     }
     guild.members = [...records.values()];
     await this.db.saveGuild(guild);
   }
 
-  private createLiveMemberRecord(member: GuildMember, previous?: Parameters<typeof synchronizeMemberProfile>[0]) {
+  private createLiveMemberRecord(
+    member: GuildMember,
+    guild: GuildState,
+    previous?: Parameters<typeof synchronizeMemberProfile>[0],
+  ) {
     const record = synchronizeMemberProfile(previous, {
       userId: member.id,
       username: member.user.username,
@@ -380,9 +385,9 @@ export class ShadowSlayersBotClient {
       joinedAt: member.joinedAt?.toISOString() ?? previous?.joinedAt ?? new Date().toISOString(),
     });
     const roleNames = [...member.roles.cache.values()].map((role) => role.name);
-    record.clanRank = resolveClanRankFromRoleNames(roleNames);
+    record.clanRank = guild.modules.clan ? resolveClanRankFromRoleNames(roleNames) : null;
     record.hasClanRank = record.clanRank !== null;
-    record.verified = roleNames.includes('✅ Verified');
+    record.verified = guild.modules.onboarding && roleNames.includes(guild.onboarding.verifiedRoleName);
     return record;
   }
 
@@ -394,7 +399,8 @@ export class ShadowSlayersBotClient {
     if (!liveGuild) return null;
     await liveGuild.roles.fetch();
     await liveGuild.channels.fetch();
-    return discoverLiveDiscordGuild(liveGuild as unknown as GuildLike, existing);
+    const guild = await this.db.getGuild(guildId);
+    return discoverLiveDiscordGuild(liveGuild as unknown as GuildLike, existing, guild?.modules.clan === true);
   }
 
   async applySetupOnLiveGuild(
@@ -404,6 +410,7 @@ export class ShadowSlayersBotClient {
   ): Promise<SetupExecutionReport | null> {
     const liveGuild = this.getLiveDiscordGuild(guildId);
     if (!liveGuild) return null;
+    if (!(await this.db.getGuild(guildId))?.modules.clan) throw new Error('Legacy setup requires the clan module.');
     return executeAdditiveSetupOnDiscordGuild(liveGuild as unknown as GuildLike, existing, options);
   }
 
@@ -993,7 +1000,7 @@ export class ShadowSlayersBotClient {
       if (!previous) return;
       guildState.members[index] = markMemberDeparted(previous);
     } else {
-      const rec = this.createLiveMemberRecord(member, previous);
+      const rec = this.createLiveMemberRecord(member, guildState, previous);
       if (index < 0) guildState.members.push(rec);
       else guildState.members[index] = rec;
     }
@@ -1272,7 +1279,8 @@ export class ShadowSlayersBotClient {
 
       if (interaction.isButton()) {
         if (interaction.customId.startsWith('setup:') && liveGuild) {
-          if (!(await this.db.getGuild(guildId))?.modules.discovery) {
+          const settings = (await this.db.getGuild(guildId))?.modules;
+          if (!settings?.discovery || !settings.clan) {
             await interaction.reply({ ephemeral: true, content: 'Server discovery is disabled for this guild.' });
             return;
           }
@@ -1331,7 +1339,8 @@ export class ShadowSlayersBotClient {
       if (!interaction.isChatInputCommand()) return;
 
       if (interaction.commandName === 'setup' && liveGuild) {
-        if (!(await this.db.getGuild(guildId))?.modules.discovery) {
+        const settings = (await this.db.getGuild(guildId))?.modules;
+        if (!settings?.discovery || !settings.clan) {
           await interaction.reply({ ephemeral: true, content: 'Server discovery is disabled for this guild.' });
           return;
         }
