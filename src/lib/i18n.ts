@@ -3,6 +3,20 @@ export type DashboardLocale = 'en' | 'sv';
 type TranslationValues = Record<string, string | number>;
 
 const sv: Record<string, string> = {
+  'Template roles': 'Mallroller',
+  'Add role': 'Lägg till roll',
+  'Channel permission overwrites': 'Kanalens behörighetsundantag',
+  'Inherit': 'Ärv',
+  'Allow': 'Tillåt',
+  'Deny': 'Neka',
+  'ViewChannel': 'Visa kanal',
+  'SendMessages': 'Skicka meddelanden',
+  'ReadMessageHistory': 'Läs meddelandehistorik',
+  'AddReactions': 'Lägg till reaktioner',
+  'AttachFiles': 'Bifoga filer',
+  'EmbedLinks': 'Bädda in länkar',
+  'Connect': 'Anslut',
+  'Speak': 'Tala',
   'Server template': 'Servermall',
   'Name': 'Namn',
   'Text channel': 'Textkanal',

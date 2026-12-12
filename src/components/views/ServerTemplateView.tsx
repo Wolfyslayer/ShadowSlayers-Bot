@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { serverTemplateSchema, type ServerTemplate, type ServerTemplateDraft } from '../../../packages/shared/src/server-template';
+import { serverTemplateSchema, templatePermission, type ServerTemplate, type ServerTemplateDraft } from '../../../packages/shared/src/server-template';
 import { apiRequest } from '../../lib/api';
 import { useLocale } from '../../lib/LocaleProvider';
 
@@ -80,10 +80,55 @@ export function ServerTemplateView({ guildId, token }: { guildId: string; token:
   const kinds = { category: t('Category'), text: t('Text channel'), voice: t('Voice channel') };
   const categories = template.channels.filter(channel => channel.kind === 'category');
 
+  const roles = template.roles;
+  const setRoles = (next: ServerTemplate['roles']) => {
+    const keys = new Set(next.map(role => role.key));
+    setTemplate(current => ({
+      ...current,
+      roles: next,
+      channels: current.channels.map(channel => ({
+        ...channel,
+        overwrites: channel.overwrites.filter(rule => rule.role === '@everyone' || keys.has(rule.role)),
+      })),
+    }));
+    setNotice('');
+  };
+
   return (
     <section className="app-panel space-y-4 p-4">
       <h2 className="text-xl font-semibold">{t('Server template')}</h2>
       <fieldset disabled={!loaded || saving} className="space-y-4">
+        <h3 className="font-semibold">{t('Template roles')}</h3>
+        <button type="button" className="ss-button-secondary" disabled={roles.length >= 50}
+          onClick={() => setRoles([...roles, { key: `role-${crypto.randomUUID()}`, name: '', permissions: [] }])}>
+          {t('Add role')}
+        </button>
+        {roles.map((role, index) => (
+          <fieldset key={role.key} className="space-y-2 rounded border border-white/10 p-3">
+            <legend>{role.name || t('Role')}</legend>
+            <label className="block">
+              <span>{t('Name')}</span>
+              <input className="app-input block w-full" maxLength={100} value={role.name} onChange={event => {
+                const name = event.target.value;
+                setRoles(roles.map((item, position) => position === index ? { ...item, name } : item));
+              }} />
+            </label>
+            <div className="flex flex-wrap gap-3">
+              {templatePermission.options.map(permission => (
+                <label key={permission}>
+                  <input type="checkbox" checked={role.permissions.includes(permission)} onChange={event => {
+                    const permissions = event.target.checked
+                      ? [...role.permissions, permission] : role.permissions.filter(value => value !== permission);
+                    setRoles(roles.map(item => item.key === role.key ? { ...item, permissions } : item));
+                  }} /> {t(permission)}
+                </label>
+              ))}
+            </div>
+            <button type="button" className="ss-button-secondary" onClick={() => setRoles(roles.filter(item => item.key !== role.key))}>
+              {t('Remove from draft')}
+            </button>
+          </fieldset>
+        ))}
         <div className="flex flex-wrap gap-2">
           {(['category', 'text', 'voice'] as const).map(kind => (
             <button type="button" className="ss-button-secondary" key={kind}
@@ -117,6 +162,37 @@ export function ServerTemplateView({ guildId, token }: { guildId: string; token:
                   onChange={event => updateChannel(channel.key, { topic: event.target.value || undefined })} />
               </label>
             )}
+            <details>
+              <summary>{t('Channel permission overwrites')}</summary>
+              {[{ key: '@everyone', name: '@everyone' }, ...roles].map(role => {
+                const rule = channel.overwrites.find(item => item.role === role.key);
+                return (
+                  <fieldset key={role.key} className="mt-2 grid gap-2 sm:grid-cols-2">
+                    <legend>{role.name || t('Role')}</legend>
+                    {templatePermission.options.map(permission => (
+                      <label key={permission} className="flex flex-wrap items-center justify-between gap-2">
+                        {t(permission)}
+                        <select className="app-input" value={rule?.allow.includes(permission) ? 'allow' : rule?.deny.includes(permission) ? 'deny' : ''}
+                          onChange={event => {
+                            const choice = event.target.value;
+                            const allow = (rule?.allow ?? []).filter(value => value !== permission);
+                            const deny = (rule?.deny ?? []).filter(value => value !== permission);
+                            if (choice === 'allow') allow.push(permission);
+                            if (choice === 'deny') deny.push(permission);
+                            const overwrites = channel.overwrites.filter(item => item.role !== role.key);
+                            if (allow.length || deny.length) overwrites.push({ role: role.key, allow, deny });
+                            updateChannel(channel.key, { overwrites });
+                          }}>
+                          <option value="">{t('Inherit')}</option>
+                          <option value="allow">{t('Allow')}</option>
+                          <option value="deny">{t('Deny')}</option>
+                        </select>
+                      </label>
+                    ))}
+                  </fieldset>
+                );
+              })}
+            </details>
             <button type="button" className="ss-button-secondary" onClick={() => removeChannel(channel.key)}>
               {t('Remove from draft')}
             </button>

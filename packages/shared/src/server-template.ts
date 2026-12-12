@@ -21,7 +21,7 @@ const channel = z.strictObject({
   kind: z.enum(['category', 'text', 'voice']),
   parent: templateKey.optional(),
   topic: z.string().max(1024).optional(),
-  overwrites: z.array(overwrite).max(50),
+  overwrites: z.array(overwrite).max(51),
 });
 
 export const serverTemplateSchema = z.strictObject({
