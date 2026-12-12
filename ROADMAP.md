@@ -85,7 +85,7 @@ Status is based on repository inspection, not assumptions from UI labels. “Exi
 
 ### Phase 0.9 – Secure install welcome and dashboard handoff
 - **Status:** installation welcome uses the existing Discord system channel when it is writable. The bot claims at most one send attempt per guild and suppresses mentions. Secure dashboard handoff is pending.
-- A purpose-bound, signed five-minute setup ticket carries the initiating Discord user and guild. A bounded Firestore transaction records consumed nonces and rejects replay across API instances. OAuth integration is pending.
+- A purpose-bound, signed five-minute ticket is submitted through dashboard OAuth. The callback validates the exact Discord user and live guild permission, atomically redeems the ticket and selects the target guild. Discord and frontend wiring are pending.
 - [ ] On bot installation, send one welcome/setup message in a safe system channel or an explicitly selected channel.
 - [ ] Welcome message explains how to start with `/setup`; avoid unsolicited channel creation.
 - [ ] Implement `/setup` as a private response with an “Open dashboard” action.

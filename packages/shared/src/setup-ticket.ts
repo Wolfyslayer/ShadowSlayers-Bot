@@ -3,11 +3,15 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 const lifetimeMs = 5 * 60_000;
 const discordId = /^\d{17,20}$/;
 
-interface SetupTicket {
+export interface SetupTicket {
   guildId: string;
   userId: string;
   nonce: string;
   expiresAt: number;
+}
+
+export function canRedeemSetupTicket(ticket: SetupTicket, userId: string, authorizedGuildIds: readonly string[], now = Date.now()): boolean {
+  return ticket.expiresAt > now && ticket.userId === userId && authorizedGuildIds.includes(ticket.guildId);
 }
 
 function signature(payload: string, secret: string): Buffer {
