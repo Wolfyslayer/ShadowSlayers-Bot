@@ -36,6 +36,38 @@ export const GUILD_MODULES: Readonly<Record<ModuleId, ModuleManifest>> = {
 
 const moduleEntries = Object.entries(GUILD_MODULES) as [ModuleId, ModuleManifest][];
 
+interface ModuleRuntimeRequirements {
+  intents: readonly string[];
+  botPermissions: readonly string[];
+  handlers: readonly string[];
+  settingsFields: readonly (keyof import('./types.ts').GuildState)[];
+}
+
+const MODULE_RUNTIME: Record<ModuleId, ModuleRuntimeRequirements> = {
+  discovery: { intents: ['Guilds'], botPermissions: [], handlers: ['guild.rescan'], settingsFields: ['discovery'] },
+  multilingual: { intents: ['Guilds'], botPermissions: ['ManageChannels'], handlers: ['language.createChannels'], settingsFields: ['languages', 'translations'] },
+  onboarding: { intents: ['GuildMessageReactions', 'GuildMembers'], botPermissions: ['ManageRoles', 'SendMessages', 'AddReactions', 'ReadMessageHistory'], handlers: ['rules.publish', 'MessageReactionAdd', 'MessageReactionRemove', 'onboarding:active_player'], settingsFields: ['onboarding'] },
+  roles: { intents: ['GuildMembers'], botPermissions: ['ManageRoles', 'SendMessages'], handlers: ['rolePanel.publish', 'rolepanel:*'], settingsFields: ['rolePanels'] },
+  moderation: { intents: ['GuildMembers'], botPermissions: ['BanMembers', 'KickMembers', 'ModerateMembers', 'ManageChannels', 'ManageMessages', 'ManageRoles'], handlers: ['moderation.execute'], settingsFields: [] },
+  automod: { intents: ['GuildMessages', 'MessageContent'], botPermissions: ['ManageMessages'], handlers: ['MessageCreate'], settingsFields: ['automod'] },
+  logging: { intents: [], botPermissions: [], handlers: ['audit storage and retention'], settingsFields: ['logging'] },
+  progression: { intents: ['GuildMessages', 'MessageContent'], botPermissions: [], handlers: ['MessageCreate'], settingsFields: ['progression'] },
+  recruitment: { intents: [], botPermissions: [], handlers: [], settingsFields: ['recruitmentForms'] },
+  tickets: { intents: [], botPermissions: [], handlers: [], settingsFields: [] },
+  community: { intents: ['GuildMessages', 'MessageContent'], botPermissions: ['SendMessages'], handlers: ['MessageCreate', 'community scheduled tasks'], settingsFields: ['customResponses'] },
+  clan: { intents: ['Guilds', 'GuildMembers'], botPermissions: ['ManageRoles', 'ManageChannels'], handlers: ['guild.setup', 'setup:*', 'member.applyRoleChanges'], settingsFields: ['games', 'gamingClasses'] },
+  scheduler: { intents: [], botPermissions: [], handlers: ['community scheduled tasks'], settingsFields: [] },
+};
+
+export function getGuildModuleManifest(id: ModuleId) {
+  return {
+    ...GUILD_MODULES[id],
+    ...MODULE_RUNTIME[id],
+    enabledSchema: moduleSchema.shape[id],
+    migrations: [] as readonly string[],
+  };
+}
+
 export function moduleForNavigation(tab: string): ModuleId | undefined {
   return moduleEntries.find(([, manifest]) => manifest.navigation.includes(tab))?.[0];
 }
