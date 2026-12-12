@@ -42,7 +42,7 @@ const RANK_WEIGHTS: Record<ClanRankName, number> = {
   '🌱 Recruit': 100,
 };
 
-const ALL_CAPABILITIES: PermissionCapability[] = [
+export const ALL_CAPABILITIES: PermissionCapability[] = [
   'overview.view',
   'discovery.view',
   'discovery.apply',

@@ -97,6 +97,7 @@ export interface CommandExecutionContext {
   actorUserId: string;
   actorUsername: string;
   actorRank: ClanRankName | null;
+  authorizeCapability?: (capability: PermissionCapability, command: string, guild: GuildState) => boolean;
   locale: string;
   channelName: string;
   args: Record<string, string | number | boolean>;
@@ -691,9 +692,9 @@ const ROOT_DESCRIPTIONS: Record<string, string> = {
   automod: 'Inspect deterministic AutoMod status or test sample messages',
 };
 
-export function buildDiscordSlashCommandsJson() {
+export function buildDiscordSlashCommandsJson(commands: readonly CommandDescriptor[] = SLASH_COMMANDS) {
   const grouped = new Map<string, CommandDescriptor[]>();
-  for (const cmd of SLASH_COMMANDS) {
+  for (const cmd of commands) {
     const [root] = cmd.name.split(' ');
     const list = grouped.get(root) ?? [];
     list.push(cmd);
@@ -793,20 +794,7 @@ function normalizeChannelName(raw: string, fallbackChannel: string): string {
 }
 
 export function commandModule(command: Pick<CommandDescriptor, 'name' | 'category'>): keyof GuildState['modules'] | undefined {
-  const root = command.name.split(' ')[0];
-  if (root === 'setup' || root === 'permissions') return 'discovery';
-  if (root === 'rules' || root === 'onboarding') return 'onboarding';
-  if (root === 'custom-response') return 'community';
-  switch (command.category) {
-    case 'Roles': return 'roles';
-    case 'AutoMod': return 'automod';
-    case 'Moderation': return 'moderation';
-    case 'Community': return 'community';
-    case 'Recruitment': return 'recruitment';
-    case 'Support': return 'tickets';
-    case 'Clan': return 'clan';
-    default: return undefined;
-  }
+  return moduleForCommand(command.name, command.category);
 }
 
 export function commandsForModules(modules: GuildState['modules']): CommandDescriptor[] {
@@ -858,7 +846,11 @@ export async function executeSlashCommand(
       getStringArg(ctx.args, 'member', 'user_id').toLowerCase() === ctx.actorUserId.toLowerCase() ||
       getStringArg(ctx.args, 'member', 'user_id').toLowerCase() === ctx.actorUsername.toLowerCase());
 
-  if (!isSelfOnboarding && !hasCapability(ctx.actorRank, descriptor.requiredCapability)) {
+  const can = (capability: PermissionCapability) =>
+    ctx.authorizeCapability
+      ? ctx.authorizeCapability(capability, normalized, guild)
+      : guild.modules.clan && hasCapability(ctx.actorRank, capability);
+  if (!isSelfOnboarding && !can(descriptor.requiredCapability)) {
     return {
       ok: false,
       title: 'Permission Denied',
@@ -869,7 +861,7 @@ export async function executeSlashCommand(
   if (
     (normalized === 'onboarding status' || normalized === 'onboarding active_player') &&
     !isSelfOnboarding &&
-    !hasCapability(ctx.actorRank, normalized === 'onboarding active_player' ? 'members.edit' : 'members.view')
+    !can(normalized === 'onboarding active_player' ? 'members.edit' : 'members.view')
   ) {
     return {
       ok: false,
@@ -1667,7 +1659,7 @@ export async function executeSlashCommand(
       }
 
       const targetMember = findMember(guild, targetRef);
-      if (targetMember && !canActOnTargetRank(ctx.actorRank, targetMember.clanRank)) {
+      if (!ctx.authorizeCapability && targetMember && !canActOnTargetRank(ctx.actorRank, targetMember.clanRank)) {
         return {
           ok: false,
           title: 'Hierarchy Protected',
@@ -2168,3 +2160,4 @@ async function createModerationCase(
     data: { caseId, discordExecutionStatus },
   };
 }
+import { moduleForCommand } from '../../../../packages/shared/src/guild-modules.ts';

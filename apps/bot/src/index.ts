@@ -35,12 +35,14 @@ import {
 import {
   CLAN_RANK_ORDER,
   type ClanRankName,
+  type GuildState,
   type ModerationActionType,
   type RolePanel,
   type ServerDiscoverySnapshot,
 } from '../../../packages/shared/src/types.ts';
 import { LEGACY_ROLE_SPECS } from '../../../packages/shared/src/legacy-template.ts';
-import { buildDiscordSlashCommandsJson, executeSlashCommand, type DiscordCommandExecutor } from './commands/registry.ts';
+import { buildDiscordSlashCommandsJson, commandsForModules, executeSlashCommand, type DiscordCommandExecutor } from './commands/registry.ts';
+import { createDisabledModules } from '../../../packages/shared/src/guild-modules.ts';
 import { dispatchLiveSetupButton, handleLiveSlashSetup } from './commands/setup.ts';
 import { RuleBasedAutoModEngine } from './services/automod.ts';
 import {
@@ -110,6 +112,8 @@ export class ShadowSlayersBotClient {
   private readonly automod = new RuleBasedAutoModEngine();
   private readonly db: DatabaseAdapter;
   private lastRegisteredCommandHash: string | null = null;
+  private readonly guildCommandHashes = new Map<string, string>();
+  private commandRefreshTimer: NodeJS.Timeout | null = null;
   private readonly guildCommandRegistrationInFlight = new Map<string, Promise<void>>();
   private readonly memberSyncQueue = new GuildMemberSyncQueue();
   private controlPollTimer: NodeJS.Timeout | null = null;
@@ -225,19 +229,28 @@ export class ShadowSlayersBotClient {
       case 'rules.publish':
         return this.publishRulesToDiscord(liveGuild, command.payload);
       case 'moderation.execute':
-        return this.executeLiveModeration(liveGuild, command.payload);
-      case 'command.execute':
+        return this.executeLiveModeration(liveGuild, command.payload, command.actorUserId);
+      case 'command.execute': {
+        const actor = await liveGuild.members.fetch({ user: command.actorUserId, force: true });
+        const access = {
+          id: liveGuild.id, name: liveGuild.name, owner: liveGuild.ownerId === actor.id,
+          permissions: actor.permissions.bitfield.toString(), roleIds: [...actor.roles.cache.keys()],
+        };
         return executeSlashCommand(command.payload.command, {
           guildId: command.guildId,
           actorUserId: command.payload.actorUserId,
           actorUsername: command.payload.actorUsername,
           actorRank: command.payload.actorRank,
+          authorizeCapability: (capability, name, guild) =>
+            hasDiscordDashboardCapability(access, capability, name) &&
+            allowsGuildRolePolicy(guild, access, capability),
           locale: command.payload.locale,
           channelName: command.payload.channelName,
           args: command.payload.args,
           db: this.db,
-          discordExecutor: this.buildDiscordExecutor(liveGuild),
+          discordExecutor: this.buildDiscordExecutor(liveGuild, command.actorUserId),
         });
+      }
       default: {
         const exhaustive: never = command;
         throw new Error(`Unsupported bot command: ${String(exhaustive)}`);
@@ -355,20 +368,24 @@ export class ShadowSlayersBotClient {
     const guild = (await this.db.getGuild(discordGuild.id)) ??
       createEmptyGuild(discordGuild.id, discordGuild.name);
     guild.guildName = discordGuild.name;
-    guild.discovery = discoverLiveDiscordGuild(discordGuild as unknown as GuildLike, guild.discovery, guild.modules.discovery);
+    guild.discovery = discoverLiveDiscordGuild(discordGuild as unknown as GuildLike, guild.discovery, guild.modules.discovery && guild.modules.clan);
     const complete = discordGuild.available && liveMembers.size === discordGuild.memberCount;
     const records = new Map(guild.members.map((member) => [
       member.userId,
       complete && !liveMembers.has(member.userId) ? markMemberDeparted(member) : member,
     ]));
     for (const member of liveMembers.values()) {
-      records.set(member.id, this.createLiveMemberRecord(member, records.get(member.id)));
+      records.set(member.id, this.createLiveMemberRecord(member, guild, records.get(member.id)));
     }
     guild.members = [...records.values()];
     await this.db.saveGuild(guild);
   }
 
-  private createLiveMemberRecord(member: GuildMember, previous?: Parameters<typeof synchronizeMemberProfile>[0]) {
+  private createLiveMemberRecord(
+    member: GuildMember,
+    guild: GuildState,
+    previous?: Parameters<typeof synchronizeMemberProfile>[0],
+  ) {
     const record = synchronizeMemberProfile(previous, {
       userId: member.id,
       username: member.user.username,
@@ -377,9 +394,9 @@ export class ShadowSlayersBotClient {
       joinedAt: member.joinedAt?.toISOString() ?? previous?.joinedAt ?? new Date().toISOString(),
     });
     const roleNames = [...member.roles.cache.values()].map((role) => role.name);
-    record.clanRank = resolveClanRankFromRoleNames(roleNames);
+    record.clanRank = guild.modules.clan ? resolveClanRankFromRoleNames(roleNames) : null;
     record.hasClanRank = record.clanRank !== null;
-    record.verified = roleNames.includes('✅ Verified');
+    record.verified = guild.modules.onboarding && roleNames.includes(guild.onboarding.verifiedRoleName);
     return record;
   }
 
@@ -391,7 +408,8 @@ export class ShadowSlayersBotClient {
     if (!liveGuild) return null;
     await liveGuild.roles.fetch();
     await liveGuild.channels.fetch();
-    return discoverLiveDiscordGuild(liveGuild as unknown as GuildLike, existing);
+    const guild = await this.db.getGuild(guildId);
+    return discoverLiveDiscordGuild(liveGuild as unknown as GuildLike, existing, guild?.modules.clan === true);
   }
 
   async applySetupOnLiveGuild(
@@ -401,10 +419,11 @@ export class ShadowSlayersBotClient {
   ): Promise<SetupExecutionReport | null> {
     const liveGuild = this.getLiveDiscordGuild(guildId);
     if (!liveGuild) return null;
+    if (!(await this.db.getGuild(guildId))?.modules.clan) throw new Error('Legacy setup requires the clan module.');
     return executeAdditiveSetupOnDiscordGuild(liveGuild as unknown as GuildLike, existing, options);
   }
 
-  buildDiscordExecutor(liveGuild: Guild): DiscordCommandExecutor {
+  buildDiscordExecutor(liveGuild: Guild, actorUserId: string): DiscordCommandExecutor {
     return {
       executeModeration: async ({ action, targetUserId, reason, durationMinutes, channelName, deleteMessageSeconds }) => {
         return this.executeLiveModeration(liveGuild, {
@@ -414,7 +433,7 @@ export class ShadowSlayersBotClient {
           durationMinutes,
           channelName,
           deleteMessageSeconds,
-        });
+        }, actorUserId);
       },
       publishRolePanel: async (panel) => {
         return this.publishRolePanelToDiscord(liveGuild, panel);
@@ -651,8 +670,19 @@ export class ShadowSlayersBotClient {
       channelName: string;
       deleteMessageSeconds?: number;
     },
+    actorUserId: string,
   ): Promise<{ ok: boolean; error?: string }> {
     try {
+      const actor = await liveGuild.members.fetch({ user: actorUserId, force: true });
+      const access = {
+        id: liveGuild.id, name: liveGuild.name, owner: liveGuild.ownerId === actor.id,
+        permissions: actor.permissions.bitfield.toString(), roleIds: [...actor.roles.cache.keys()],
+      };
+      const guild = await this.db.getGuild(liveGuild.id);
+      if (!guild || !allowsGuildRolePolicy(guild, access, 'moderation.execute') ||
+          !hasDiscordDashboardCapability(access, 'moderation.execute', params.action)) {
+        return { ok: false, error: 'The acting member lacks the required Discord moderation permission.' };
+      }
       const botMember = liveGuild.members.me ?? (await liveGuild.members.fetchMe());
       const botHighest = botMember.roles.highest.position;
 
@@ -671,6 +701,12 @@ export class ShadowSlayersBotClient {
         if (!ch || !('permissionOverwrites' in ch)) {
           return { ok: false, error: `Text channel #${params.channelName} not found on Discord guild.` };
         }
+        const channelPermission = params.action === 'purge' ? PermissionFlagsBits.ManageMessages
+          : params.action === 'lock' || params.action === 'unlock' ? PermissionFlagsBits.ManageRoles
+            : PermissionFlagsBits.ManageChannels;
+        if (!ch.permissionsFor(actor).has([PermissionFlagsBits.ViewChannel, channelPermission])) {
+          return { ok: false, error: 'The acting member lacks the required permission in this channel.' };
+        }
         if (params.action === 'lock') {
           await ch.permissionOverwrites.edit(liveGuild.id, { SendMessages: false }, { reason: params.reason });
         } else if (params.action === 'unlock') {
@@ -679,11 +715,21 @@ export class ShadowSlayersBotClient {
           await ch.setRateLimitPerUser(Math.max(0, Math.min(21600, params.durationMinutes ?? 10)), params.reason);
         } else if (params.action === 'purge' && 'bulkDelete' in ch) {
           await ch.bulkDelete(Math.min(100, Math.max(1, params.durationMinutes ?? 10)), true);
+        } else {
+          return { ok: false, error: 'This Discord channel does not support the requested moderation action.' };
         }
         return { ok: true };
       }
 
-      const targetMember = await liveGuild.members.fetch(params.targetUserId).catch(() => null);
+      const targetMember = await liveGuild.members.fetch({ user: params.targetUserId, force: true }).catch((error: unknown) => {
+        if (error instanceof DiscordAPIError && error.code === 10007) return null;
+        throw error;
+      });
+      if (params.targetUserId === actor.id || params.targetUserId === liveGuild.ownerId ||
+          (targetMember && actor.id !== liveGuild.ownerId &&
+            actor.roles.highest.comparePositionTo(targetMember.roles.highest) <= 0)) {
+        return { ok: false, error: 'Discord role hierarchy protects the target member.' };
+      }
       if (targetMember && !canBotModerateMemberPosition(botHighest, targetMember.roles.highest.position)) {
         return {
           ok: false,
@@ -990,7 +1036,7 @@ export class ShadowSlayersBotClient {
       if (!previous) return;
       guildState.members[index] = markMemberDeparted(previous);
     } else {
-      const rec = this.createLiveMemberRecord(member, previous);
+      const rec = this.createLiveMemberRecord(member, guildState, previous);
       if (index < 0) guildState.members.push(rec);
       else guildState.members[index] = rec;
     }
@@ -1009,12 +1055,17 @@ export class ShadowSlayersBotClient {
     }
 
     const registration = (async () => {
+      const guild = await this.db.getGuild(guildId);
+      const payload = buildDiscordSlashCommandsJson(commandsForModules(guild?.modules ?? createDisabledModules()));
+      const hash = crypto.createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+      if (this.guildCommandHashes.get(guildId) === hash) return;
       const rest = new REST().setToken(botToken);
       await rest.put(Routes.applicationGuildCommands(clientId, guildId), {
-        body: buildDiscordSlashCommandsJson(),
+        body: payload,
       });
+      this.guildCommandHashes.set(guildId, hash);
       this.status.commandsScope = 'guild';
-      this.status.commandsRegisteredCount = buildDiscordSlashCommandsJson().length;
+      this.status.commandsRegisteredCount = payload.length;
       console.log(`[ShadowSlayers] Registered slash commands for newly joined guild ${guildId}.`);
     })();
 
@@ -1034,33 +1085,30 @@ export class ShadowSlayersBotClient {
     commandScope: DiscordCommandScope = 'auto',
   ): Promise<void> {
     if (!clientId) return;
-    const payload = buildDiscordSlashCommandsJson();
+    const payload = buildDiscordSlashCommandsJson(commandsForModules(createDisabledModules()));
     const guildIds = this.client ? [...this.client.guilds.cache.keys()].sort() : [];
     const useGlobal = commandScope === 'global' || (commandScope === 'auto' && guildIds.length === 0);
     const hash = crypto.createHash('sha256')
       .update(JSON.stringify({ payload, guildIds: useGlobal ? [] : guildIds, useGlobal }))
       .digest('hex');
-    if (this.lastRegisteredCommandHash === hash) {
-      return;
-    }
-
     const rest = new REST().setToken(botToken);
 
-    if (useGlobal) {
+    if (useGlobal && this.lastRegisteredCommandHash !== hash) {
       await rest.put(Routes.applicationCommands(clientId), { body: payload });
       this.status.commandsScope = 'global';
-    } else {
-      for (const guildId of guildIds) {
-        await rest.put(Routes.applicationGuildCommands(clientId, guildId), { body: payload });
-      }
-      this.status.commandsScope = 'guild';
+      this.lastRegisteredCommandHash = hash;
+      this.status.commandsRegisteredCount = payload.length;
     }
 
-    this.lastRegisteredCommandHash = hash;
-    this.status.commandsRegisteredCount = payload.length;
+    for (const guildId of guildIds) {
+      await this.registerSlashCommandsForGuild(botToken, clientId, guildId);
+    }
   }
 
   async stop(): Promise<void> {
+    if (this.commandRefreshTimer) clearInterval(this.commandRefreshTimer);
+    this.commandRefreshTimer = null;
+    this.guildCommandHashes.clear();
     if (this.controlPollTimer) clearInterval(this.controlPollTimer);
     if (this.statusTimer) clearInterval(this.statusTimer);
     this.controlPollTimer = null;
@@ -1120,6 +1168,15 @@ export class ShadowSlayersBotClient {
           this.status.guildCount = readyClient.guilds.cache.size;
           await this.persistRuntimeStatus();
           this.startBotControlPolling();
+          let refreshing = false;
+          this.commandRefreshTimer = setInterval(() => {
+            if (refreshing) return;
+            refreshing = true;
+            void this.registerSlashCommands(botToken, clientId, commandScope)
+              .catch((error) => console.error('[ShadowSlayers] Command refresh failed:', error))
+              .finally(() => { refreshing = false; });
+          }, 120_000);
+          this.commandRefreshTimer.unref();
           resolve();
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
@@ -1149,9 +1206,7 @@ export class ShadowSlayersBotClient {
         // Global commands are already available in every guild. In auto/guild mode,
         // register directly for this guild instead of depending on the full cache
         // being refreshed and re-hashing every guild on the client.
-        if (commandScope !== 'global') {
-          await this.registerSlashCommandsForGuild(botToken, clientId, guild.id);
-        }
+        await this.registerSlashCommandsForGuild(botToken, clientId, guild.id);
 
         this.status.guildCount = this.client?.guilds.cache.size ?? 0;
         this.status.lastError = null;
@@ -1165,7 +1220,8 @@ export class ShadowSlayersBotClient {
       });
     });
 
-    this.client.on(Events.GuildDelete, () => {
+    this.client.on(Events.GuildDelete, (guild) => {
+      this.guildCommandHashes.delete(guild.id);
       this.status.guildCount = this.client?.guilds.cache.size ?? 0;
       void this.persistRuntimeStatus().catch((err) => {
         console.error('[ShadowSlayers] Could not publish updated bot guild list:', err);
@@ -1244,10 +1300,26 @@ export class ShadowSlayersBotClient {
           ? [...interaction.member.roles.cache.values()].map((r) => r.name)
           : [];
       const actorRank = resolveClanRankFromRoleNames(memberRoles);
+      const authorizeCapability = (capability: PermissionCapability, command: string, guild: GuildState) => {
+        const permissions = interaction.memberPermissions;
+        if (!liveGuild || !permissions) return false;
+        const access = {
+          id: guildId,
+          name: liveGuild.name,
+          owner: liveGuild.ownerId === interaction.user.id,
+          permissions: permissions.bitfield.toString(),
+          roleIds: Array.isArray(interaction.member?.roles)
+            ? interaction.member.roles
+            : interaction.member && 'cache' in interaction.member.roles
+              ? [...interaction.member.roles.cache.keys()] : [],
+        };
+        return hasDiscordDashboardCapability(access, capability, command) && allowsGuildRolePolicy(guild, access, capability);
+      };
 
       if (interaction.isButton()) {
         if (interaction.customId.startsWith('setup:') && liveGuild) {
-          if (!(await this.db.getGuild(guildId))?.modules.discovery) {
+          const settings = (await this.db.getGuild(guildId))?.modules;
+          if (!settings?.discovery || !settings.clan) {
             await interaction.reply({ ephemeral: true, content: 'Server discovery is disabled for this guild.' });
             return;
           }
@@ -1255,7 +1327,7 @@ export class ShadowSlayersBotClient {
             guildId,
             actorUserId: interaction.user.id,
             actorUsername: interaction.user.username,
-            actorRank,
+            authorize: (guild) => authorizeCapability('discovery.apply', 'setup', guild),
             discordGuild: liveGuild as unknown as GuildLike,
             db: this.db,
           });
@@ -1306,7 +1378,8 @@ export class ShadowSlayersBotClient {
       if (!interaction.isChatInputCommand()) return;
 
       if (interaction.commandName === 'setup' && liveGuild) {
-        if (!(await this.db.getGuild(guildId))?.modules.discovery) {
+        const settings = (await this.db.getGuild(guildId))?.modules;
+        if (!settings?.discovery || !settings.clan) {
           await interaction.reply({ ephemeral: true, content: 'Server discovery is disabled for this guild.' });
           return;
         }
@@ -1314,7 +1387,7 @@ export class ShadowSlayersBotClient {
           guildId,
           actorUserId: interaction.user.id,
           actorUsername: interaction.user.username,
-          actorRank,
+          authorize: (guild) => authorizeCapability('discovery.apply', 'setup', guild),
           discordGuild: liveGuild as unknown as GuildLike,
           db: this.db,
         });
@@ -1331,6 +1404,7 @@ export class ShadowSlayersBotClient {
           actorUserId: interaction.user.id,
           actorUsername: interaction.user.username,
           actorRank,
+          authorizeCapability,
           locale: interaction.locale.slice(0, 2) || 'en',
           channelName:
             interaction.channel && 'name' in interaction.channel && interaction.channel.name
@@ -1338,7 +1412,7 @@ export class ShadowSlayersBotClient {
               : 'unknown',
           args,
           db: this.db,
-          discordExecutor: liveGuild ? this.buildDiscordExecutor(liveGuild) : undefined,
+          discordExecutor: liveGuild ? this.buildDiscordExecutor(liveGuild, interaction.user.id) : undefined,
         });
 
         await interaction.reply({
@@ -1434,3 +1508,5 @@ export class ShadowSlayersBotClient {
   }
 }
 import { executeMemberRoleChanges } from './services/member-role-changes.ts';
+import { allowsGuildRolePolicy, hasDiscordDashboardCapability } from '../../../packages/permissions/src/discord-guild-access.ts';
+import type { PermissionCapability } from '../../../packages/permissions/src/hierarchy.ts';

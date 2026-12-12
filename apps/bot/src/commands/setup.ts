@@ -6,8 +6,7 @@ import {
   type ChatInputCommandInteraction,
 } from 'discord.js';
 import type { DatabaseAdapter } from '../../../../packages/database/src/adapter.ts';
-import { hasCapability } from '../../../../packages/permissions/src/hierarchy.ts';
-import type { ClanRankName } from '../../../../packages/shared/src/types.ts';
+import type { GuildState } from '../../../../packages/shared/src/types.ts';
 import {
   discoverLiveDiscordGuild,
   executeAdditiveSetupOnDiscordGuild,
@@ -160,7 +159,7 @@ export interface SetupInteractionContext {
   guildId: string;
   actorUserId: string;
   actorUsername: string;
-  actorRank: ClanRankName | null;
+  authorize: (guild: GuildState) => boolean;
   discordGuild: GuildLike;
   db: DatabaseAdapter;
 }
@@ -182,7 +181,7 @@ export async function handleSetupButtonAction(
   }
   const [, action, sessionId] = parts;
   const session = getSetupSession(sessionId);
-  if (!session) {
+  if (!session || session.guildId !== ctx.guildId || ctx.discordGuild.id !== ctx.guildId) {
     return { ok: false, ephemeral: true, content: 'This `/setup` confirmation session has expired. Run `/setup` again.' };
   }
   if (session.initiatorUserId !== ctx.actorUserId) {
@@ -192,17 +191,12 @@ export async function handleSetupButtonAction(
       content: `Only the initiating administrator (**${session.initiatorUsername}**) can confirm or cancel this /setup workflow.`,
     };
   }
-  if (!hasCapability(ctx.actorRank, 'discovery.apply')) {
-    return {
-      ok: false,
-      ephemeral: true,
-      content: `Permission denied: your current clan rank (${ctx.actorRank ?? 'Unranked'}) is no longer authorized to apply server setup.`,
-    };
-  }
-
   const guildState = await ctx.db.getGuild(ctx.guildId);
   if (!guildState) {
     return { ok: false, ephemeral: true, content: 'Guild state record not found.' };
+  }
+  if (!guildState.modules.discovery || !guildState.modules.clan || !ctx.authorize(guildState)) {
+    return { ok: false, ephemeral: true, content: 'Permission denied for legacy server setup.' };
   }
 
   if (action === 'cancel') {
@@ -307,17 +301,14 @@ export async function handleLiveSlashSetup(
   interaction: ChatInputCommandInteraction,
   ctx: Omit<SetupInteractionContext, 'discordGuild'> & { discordGuild: GuildLike },
 ): Promise<void> {
-  if (!hasCapability(ctx.actorRank, 'discovery.apply')) {
-    await interaction.reply({
-      ephemeral: true,
-      content: `Permission denied: your rank (${ctx.actorRank ?? 'Unranked'}) cannot execute /setup.`,
-    });
-    return;
-  }
-
   const guildState = await ctx.db.getGuild(ctx.guildId);
   if (!guildState) {
     await interaction.reply({ ephemeral: true, content: 'Guild state record not found.' });
+    return;
+  }
+  if (ctx.discordGuild.id !== ctx.guildId || !guildState.modules.discovery ||
+      !guildState.modules.clan || !ctx.authorize(guildState)) {
+    await interaction.reply({ ephemeral: true, content: 'Permission denied for legacy server setup.' });
     return;
   }
 

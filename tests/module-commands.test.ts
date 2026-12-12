@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { commandsForModules } from '../apps/bot/src/commands/registry.ts';
+import { buildDiscordSlashCommandsJson, commandsForModules } from '../apps/bot/src/commands/registry.ts';
 import { createEmptyGuild } from '../packages/database/src/empty-guild.ts';
 
 test('command listings show general commands and only enabled feature commands', () => {
@@ -9,4 +9,8 @@ test('command listings show general commands and only enabled feature commands',
   assert.ok(!commandsForModules(modules).some((command) => command.name === 'timeout'));
   assert.ok(commandsForModules({ ...modules, moderation: true }).some((command) => command.name === 'timeout'));
   assert.ok(!commandsForModules({ ...modules, moderation: true }).some((command) => command.name === 'setup'));
+  const cleanPayload = buildDiscordSlashCommandsJson(commandsForModules(modules));
+  const moderationPayload = buildDiscordSlashCommandsJson(commandsForModules({ ...modules, moderation: true }));
+  assert.ok(!cleanPayload.some((command) => command.name === 'timeout'));
+  assert.ok(moderationPayload.some((command) => command.name === 'timeout'));
 });

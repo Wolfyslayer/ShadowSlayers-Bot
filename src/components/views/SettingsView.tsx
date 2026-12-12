@@ -1,19 +1,22 @@
 import React, { useState } from 'react';
 import { Download } from 'lucide-react';
 import { getRankHierarchyTable } from '../../../packages/permissions/src/hierarchy';
+import { guildRolePolicySchema } from '../../../packages/permissions/src/discord-guild-access';
 import type { GuildModulesConfig, GuildState } from '../../../packages/shared/src/types';
 import { useLocale } from '../../lib/LocaleProvider';
 
 interface SettingsViewProps {
   guild: GuildState;
   databaseAdapter: string;
-  onSaveSettings: (patch: { modules?: GuildModulesConfig }) => Promise<void>;
+  canManageRolePolicy: boolean;
+  onSaveSettings: (patch: { modules?: GuildModulesConfig; rolePolicy?: GuildState['rolePolicy'] }) => Promise<void>;
   onDownloadBackup: () => Promise<void>;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
   guild,
   databaseAdapter,
+  canManageRolePolicy,
   onSaveSettings,
   onDownloadBackup,
 }) => {
@@ -21,6 +24,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [modules, setModules] = useState<GuildModulesConfig>(guild.modules);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [policyJson, setPolicyJson] = useState(() => JSON.stringify(guild.rolePolicy ?? {}, null, 2));
+  const [savingPolicy, setSavingPolicy] = useState(false);
   const hierarchy = getRankHierarchyTable();
 
   const toggleModule = async (key: keyof GuildModulesConfig) => {
@@ -82,7 +87,29 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
         {/* RBAC & Hosting Info */}
         <div className="lg:col-span-7 space-y-6">
-          <div className="rounded-xl border border-slate-800 bg-[#121620] p-6">
+          {canManageRolePolicy && <form className="app-panel space-y-3 p-6" onSubmit={async (event) => {
+            event.preventDefault();
+            if (savingPolicy) return;
+            setSavingPolicy(true);
+            setError(null);
+            setFeedback(null);
+            try {
+              const rolePolicy = guildRolePolicySchema.parse(JSON.parse(policyJson));
+              await onSaveSettings({ rolePolicy });
+              setFeedback(t('Guild role rules saved.'));
+            } catch (failure) {
+              setError(failure instanceof Error ? t(failure.message) : t('Save failed'));
+            } finally {
+              setSavingPolicy(false);
+            }
+          }}>
+            <label htmlFor="role-policy" className="block font-semibold">{t('Discord role rules')}</label>
+            <p className="text-sm text-slate-400">{t('Map each capability to allowed Discord role IDs. Omit a capability to use Discord permissions alone.')}</p>
+            <textarea id="role-policy" className="app-input w-full font-mono" rows={6}
+              value={policyJson} onChange={(event) => setPolicyJson(event.target.value)} />
+            <button type="submit" className="ss-button-primary" disabled={savingPolicy}>{t('Save')}</button>
+          </form>}
+          {guild.modules.clan && <div className="rounded-xl border border-slate-800 bg-[#121620] p-6">
             <h3 className="font-display text-lg font-semibold text-slate-100 mb-3">{t('Clan Rank Permission Matrix')}</h3>
             <div className="divide-y divide-slate-800/70">
               {hierarchy.map((row) => (
@@ -95,7 +122,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </div>
               ))}
             </div>
-          </div>
+          </div>}
 
           <div className="rounded-xl border border-slate-800 bg-[#121620] p-6 space-y-2 text-xs text-slate-300">
             <h3 className="font-display text-base font-semibold text-slate-100">{t('Hosting & Security Posture')}</h3>

@@ -57,3 +57,13 @@ jobs:
       - name: Verify Built Frontend Has No Private Credentials
         run: npm run security:check
 
+  api-container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Cloud Run image without deployment credentials
+        run: docker build --tag shadowslayers-api:ci .
+      - name: Verify API bundle syntax in its runtime image
+        run: docker run --rm --network none shadowslayers-api:ci node --check dist-api/index.js
+

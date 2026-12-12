@@ -65,12 +65,21 @@ Status is based on repository inspection, not assumptions from UI labels. “Exi
 - **Tests:** automated dashboard guild method/path contract and critical route-declaration checks, command capability and bot-offline regression tests. These are static and local checks; live acceptance belongs to Phase 1.5.
 
 ### Phase 0.8 – Generic guild model and modular bot foundation
-- [ ] Separate generic guild settings from legacy clan-rank, language-role and ShadowSlayers-specific assumptions.
-- [ ] Replace fixed clan-rank authorization with per-guild roles/capabilities and Discord permission checks.
-- [ ] Define module manifests: dependencies, required permissions/intents, settings schema, commands, event handlers and migrations.
-- [ ] Make modules independently enabled/disabled per guild; disabled modules must not expose commands, navigation or event side effects.
-- [ ] Keep one shared Gateway bot process serving many guilds with strict guild-data isolation.
-- [ ] Keep the runtime container-ready and configuration-driven for a future Google Cloud migration; do not migrate hosting now.
+- Every module has typed manifest metadata for its enablement schema, command ownership, navigation, dependencies, handler names, Discord requirements, settings fields and migration inventory. No module-specific schema migration is required in this phase.
+- Legacy setup interactions enforce native Discord capability and guild role rules. Confirmation sessions are bound to the initiating user and guild.
+- The API and owner-only dashboard editor support guild-scoped capability allowlists by Discord role ID. Direct slash commands, dashboard-queued commands and live moderation enforce the rules alongside native permissions. Remaining legacy interactions are under review.
+- Pin the Firebase Admin transitive database compatibility package to the latest Node 22-compatible release in its supported range. CI now builds the actual API container and checks its bundled entry point without deployment credentials.
+- The module catalog owns both command-category and individual command-root assignments.
+- Gateway slash commands use native Discord privileges. Live moderation revalidates the actor and checks the target's live Discord hierarchy before applying member actions.
+- Channel moderation also checks the actor's effective channel permissions and rejects unsupported channel operations.
+- Discovery can run without legacy templates. Additive legacy setup and rank inference require the clan module; membership verification uses the guild's configured role.
+- **Status:** implementation and automated verification complete. Live multi-guild and permissions acceptance is deferred to Phase 1.5.
+- [x] Isolate legacy clan-rank and ShadowSlayers setup behavior behind the clan module. Generic discovery uses live Discord data, and verification uses the guild's configured role.
+- [x] Use Discord permissions and owner-configured guild role restrictions for dashboard operations, bot commands and legacy setup. Keep rank-specific rules in the optional legacy workflows.
+- [x] Define module manifests with dependencies, Discord requirements, settings ownership and enablement schemas, command ownership, handler inventory and migration inventory.
+- [x] Apply module flags per guild to navigation, command lists and registration, feature execution and scheduled community work. Safety cleanup remains active.
+- [x] Keep one shared Gateway process. Cover role policy, setup confirmation and configuration isolation with automated checks.
+- [x] Build and check the API image in CI without changing hosting.
 - **Acceptance:** a clean guild can enable selected modules without receiving legacy roles, channels or permissions.
 - **Tests:** cross-guild isolation, module enable/disable, permission boundaries, startup and container build.
 
@@ -125,6 +134,7 @@ Status is based on repository inspection, not assumptions from UI labels. “Exi
 - **Acceptance:** documented threat model, tested recovery and no known cross-guild access path.
 
 ### Phase 1.5 – Final end-to-end QA and release
+- [ ] Run Phase 0.8 live acceptance on two Discord guilds. Verify that changing a module refreshes only the intended guild's commands, enabling generic discovery adds no legacy resources, role restrictions apply to dashboard and bot actions, and setup confirmation cannot cross guilds.
 - [ ] Run Phase 0.7 live acceptance for visible controls using the dashboard API audit. Verify module toggles, unavailable controls, offline behavior, partial setup and role changes, verified publishing, and isolation when switching between two guilds.
 - [ ] Run deferred manual acceptance checks from earlier phases in a coordinated deployment. For Phase 0.6, compare Discord member IDs and counts with Firestore and dashboard, test join, rename and role changes, leave/rejoin without losing progress, restart and Gateway resume, and confirm a concurrent API write cannot overwrite a newer bot write.
 - [ ] Test with at least two independent test guilds with different module selections.

@@ -43,6 +43,7 @@ import type { CompletenessReport } from '../packages/localization/src/engine';
 import { AuthGate } from './components/AuthGate';
 import { PrivacyDeletionView } from './components/PrivacyDeletionView';
 import { apiRequest } from './lib/api';
+import { moduleForNavigation } from '../packages/shared/src/guild-modules';
 import { useLocale } from './lib/LocaleProvider';
 import type { CommandDesc } from './components/views/CommandsView';
 import { StatusPill } from './components/ui/DashboardPrimitives';
@@ -87,13 +88,6 @@ const GUILD_TOOLS_NAV = [
   { id: 'commands', label: 'Commands', icon: Terminal },
 ];
 
-const TAB_MODULE: Partial<Record<string, keyof GuildModulesConfig>> = {
-  discovery: 'discovery', channels: 'discovery', roles: 'roles',
-  tickets: 'tickets', support: 'tickets', moderation: 'moderation', automod: 'automod',
-  statistics: 'progression', logging: 'logging', languages: 'multilingual',
-  recruitment: 'recruitment', community: 'community', clan: 'clan',
-};
-
 type ConnectionState = 'checking' | 'online' | 'offline';
 
 interface ApiHealthResponse {
@@ -105,6 +99,7 @@ interface ApiHealthResponse {
 
 interface GuildStateResponse {
   guild: GuildState;
+  canManageRolePolicy?: boolean;
   languageCompleteness: Record<string, CompletenessReport>;
   commands: CommandDesc[];
   botStatus: {
@@ -224,7 +219,7 @@ export default function App() {
   }
 
   const isTabEnabled = (tab: string) => {
-    const module = TAB_MODULE[tab];
+    const module = moduleForNavigation(tab);
     return !module || data?.guild.modules[module] === true;
   };
   const primaryNav = PRIMARY_NAV.filter((item) => isTabEnabled(item.id));
@@ -853,9 +848,11 @@ export default function App() {
 
               {activeTab === 'settings' && (
                 <SettingsView
+                  key={guildId}
                   guild={data.guild}
+                  canManageRolePolicy={data.canManageRolePolicy === true}
                   databaseAdapter={health?.databaseAdapter ?? t('Unavailable')}
-                  onSaveSettings={async (patch: { modules?: GuildModulesConfig }) => {
+                  onSaveSettings={async (patch: { modules?: GuildModulesConfig; rolePolicy?: GuildState['rolePolicy'] }) => {
                     await apiRequest(`/api/guild/${guildId}/settings`, {
                       method: 'PATCH',
                       token,
