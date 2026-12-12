@@ -1,4 +1,5 @@
 import type { GuildState } from '../../shared/src/types.ts';
+import { createDisabledModules } from '../../shared/src/guild-modules.ts';
 
 export const CURRENT_SCHEMA_VERSION = 3;
 
@@ -15,11 +16,7 @@ export function createEmptyGuild(guildId: string, guildName: string): GuildState
       incorrectPlacements: [], incorrectTypes: [], permissionDifferences: [],
       proposedChanges: [], conflictsCount: 0, missingCount: 0,
     },
-    modules: {
-      discovery: false, multilingual: false, onboarding: false, roles: false,
-      moderation: false, automod: false, logging: false, progression: false,
-      recruitment: false, tickets: false, community: false, clan: false, scheduler: false,
-    },
+    modules: createDisabledModules(),
     languages: [],
     translations: {},
     onboarding: {

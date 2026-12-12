@@ -3,6 +3,7 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import { loadEnv } from './packages/config/src/env.ts';
 import { createDatabaseAdapter } from './packages/database/src/adapter.ts';
 import { createEmptyGuild } from './packages/database/src/empty-guild.ts';
+import { guildModulePatchSchema } from './packages/shared/src/guild-modules.ts';
 import { isBotAvailableForGuild, isVerifiedPublication } from './packages/shared/src/bot-control.ts';
 import { hasCompleteLanguageChannels } from './packages/shared/src/language-channel-result.ts';
 import {
@@ -2529,8 +2530,13 @@ async function bootstrap() {
       res.status(404).json({ error: 'Guild not found' });
       return;
     }
-    if (req.body?.modules && typeof req.body.modules === 'object') {
-      guild.modules = { ...guild.modules, ...req.body.modules };
+    if (req.body?.modules !== undefined) {
+      const modules = guildModulePatchSchema.safeParse(req.body.modules);
+      if (!modules.success) {
+        res.status(400).json({ error: 'Module settings must contain only known boolean flags.' });
+        return;
+      }
+      guild.modules = { ...guild.modules, ...modules.data };
     }
     if (req.body?.onboarding && typeof req.body.onboarding === 'object') {
       guild.onboarding = { ...guild.onboarding, ...req.body.onboarding };
