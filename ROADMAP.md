@@ -114,12 +114,13 @@ Status is based on repository inspection, not assumptions from UI labels. “Exi
 - **Acceptance:** each guild has an independent feature set and no legacy module is enabled by assumption.
 
 ### Phase 1.2 – Custom Command Builder
-- [ ] Create custom slash commands without editing bot source code.
-- [ ] Support safe response types: text, embeds, variables, links and ephemeral/public replies.
-- [ ] Configure required permissions, allowed roles and channel restrictions.
-- [ ] Add allowlisted actions (send message, grant/revoke a configured role, etc.) with permission checks and audit logs.
-- [ ] Validate command names, payload size, mentions, URLs and action arguments.
-- [ ] Version commands and provide preview/test before publishing.
+- **Status:** shared command validation, safe renderer, and permission predicates are implemented. Guild-scoped drafts and published snapshots are persisted. Publishing requires a preview receipt bound to the guild, actor and draft revision. The bot registers published commands only in their guild and checks restrictions again at invocation. Role actions target the invoking member and are audited. The dashboard supports creation, editing, dry-run preview, publication and unpublication. Live acceptance is tracked in Phase 1.5.
+- [x] Create custom slash commands without editing bot source code.
+- [x] Support safe response types: text, embeds, variables, links and ephemeral/public replies.
+- [x] Configure required permissions, allowed roles and channel restrictions.
+- [x] Add allowlisted actions (send message, grant/revoke a configured role, etc.) with permission checks and audit logs.
+- [x] Validate command names, payload size, mentions, URLs and action arguments.
+- [x] Version commands and provide preview/test before publishing.
 - **Acceptance:** custom commands are guild-scoped, validated, auditable and cannot execute arbitrary code.
 
 ### Phase 1.3 – Template library and reusable automation
@@ -138,6 +139,7 @@ Status is based on repository inspection, not assumptions from UI labels. “Exi
 - **Acceptance:** documented threat model, tested recovery and no known cross-guild access path.
 
 ### Phase 1.5 – Final end-to-end QA and release
+- [ ] Verify Phase 1.2 in two live guilds. Create the same name with different text/embed responses, test HTTPS links and mention suppression, publish and exercise channel, role and permission denial, then edit and unpublish. Test a safe self-role grant/revoke as an authorized actor and verify audit records and denial for a privileged role.
 - [ ] Verify Phase 1.1 across two live guilds. Toggle a module and one of its command roots in one guild only, verify Discord registration and stale interaction denial, then confirm dependency cancellation and the explicit cascade. New guilds must have no legacy module enabled.
 - [ ] Verify Phase 1.0 in a disposable Discord server. Save an empty-first draft with roles, a category, text and voice channels, inherited and explicit permission overwrites, and an enabled module channel. Compare the preview with the actual resources, retry after a partial failure, and verify a conflicting existing resource stays intact. Repeat with a second guild to verify isolation.
 - [ ] Verify Phase 0.9 in Discord and the deployed dashboard on mobile and desktop. Install in a disposable guild and check the welcome and private /setup link. The owner confirmed that Discord OAuth via /setup opens the correct guild in production. Verify authorized switching and check wrong-account, revoked-permission, expired and reused links.

@@ -678,6 +678,7 @@ export interface GuildModulesConfig {
 }
 
 export interface GuildState {
+  customCommands?: import('./custom-command.ts').CustomCommandRecord[];
   disabledCommandRoots?: string[];
   moduleChannelIds?: import('./server-template.ts').TemplateChannelTargets;
   serverTemplateDraft?: import('./server-template.ts').ServerTemplateDraft;

@@ -48,3 +48,13 @@ test('guild feature settings require the settings capability and validate depend
   assert.match(route, /change\.enabledDependents\.every/);
   assert.match(route, /configurableCommandRoots\.includes/);
 });
+
+test('custom command drafts, previews and publications use the server settings capability', () => {
+  for (const [method, suffix] of [
+    ['get', ''], ['put', '/:name'], ['post', '/:name/preview'], ['post', '/:name/publication'],
+  ]) {
+    assert.ok(server.includes(
+      `app.${method}('/api/guild/:guildId/custom-commands${suffix}', requireAuth('settings.manage')`,
+    ));
+  }
+});
