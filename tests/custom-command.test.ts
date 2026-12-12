@@ -43,3 +43,28 @@ test('publication receipts are scoped to the exact user, guild, command and unex
   }
   assert.equal(verifyCommandPreview(receipt, scope, secret, now + 300_000), false);
 });
+
+test('Discord registration publishes saved versions only and reserves built-in names', async () => {
+  const { publishedCustomCommandDefinitions } = await import('../apps/bot/src/services/custom-commands.ts');
+  const definition = customCommandSchema.parse(valid);
+  const draft = { revision: 'draft', definition: { ...definition, description: 'Unpublished edit' } };
+  const published = { revision: 'published', definition };
+  assert.deepEqual(publishedCustomCommandDefinitions([
+    { name: 'hello', draft, published },
+    { name: 'help', draft, published },
+    { name: 'work-in-progress', draft },
+  ], new Set(['help'])).map(({ name, description }) => [name, description]), [['hello', 'Say hello']]);
+});
+
+test('custom role actions reject managed and privileged roles and the everyone role', async () => {
+  const { isSafeCustomRole } = await import('../apps/bot/src/services/custom-commands.ts');
+  const { PermissionFlagsBits } = await import('discord.js');
+  assert.equal(isSafeCustomRole(PermissionFlagsBits.ViewChannel, false, false), true);
+  assert.equal(isSafeCustomRole(PermissionFlagsBits.Administrator, false, false), false);
+  assert.equal(isSafeCustomRole(PermissionFlagsBits.ManageRoles, false, false), false);
+  assert.equal(isSafeCustomRole(0n, true, false), false);
+  assert.equal(isSafeCustomRole(0n, false, true), false);
+  assert.equal(customCommandSchema.safeParse({
+    ...valid, response: { type: 'text', content: '[Click here](http://example.org)' },
+  }).success, false);
+});

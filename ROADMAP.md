@@ -114,7 +114,7 @@ Status is based on repository inspection, not assumptions from UI labels. “Exi
 - **Acceptance:** each guild has an independent feature set and no legacy module is enabled by assumption.
 
 ### Phase 1.2 – Custom Command Builder
-- **Status:** shared command validation, safe renderer, and permission predicates are implemented. Guild-scoped drafts and published snapshots are persisted. Publishing requires a preview receipt bound to the guild, actor and draft revision. Discord execution and dashboard integration are pending.
+- **Status:** shared command validation, safe renderer, and permission predicates are implemented. Guild-scoped drafts and published snapshots are persisted. Publishing requires a preview receipt bound to the guild, actor and draft revision. The bot registers published commands only in their guild and checks restrictions again at invocation. Role actions target the invoking member and are audited. Dashboard integration is pending.
 - [ ] Create custom slash commands without editing bot source code.
 - [ ] Support safe response types: text, embeds, variables, links and ephemeral/public replies.
 - [ ] Configure required permissions, allowed roles and channel restrictions.

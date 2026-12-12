@@ -7,7 +7,8 @@ const variables = new Set(['user', 'server', 'channel']);
 const text = (max: number) => z.string().trim().min(1).max(max).refine(value =>
   [...value.matchAll(/\{\{([^{}]*)\}\}/g)].every(([, name]) => variables.has(name)) &&
   !/[{}]/.test(value.replace(/\{\{(?:user|server|channel)\}\}/g, '')),
-'Use only the variables {{user}}, {{server}} and {{channel}}.');
+'Use only the variables {{user}}, {{server}} and {{channel}}.')
+  .refine(value => !/\b[a-z][a-z0-9+.-]*:\/\/|\]\(/i.test(value), 'Use the dedicated HTTPS link field.');
 
 const link = z.strictObject({
   label: z.string().trim().min(1).max(80),

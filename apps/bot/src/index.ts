@@ -1,3 +1,4 @@
+import { executeCustomCommand, publishedCustomCommandDefinitions } from './services/custom-commands.ts';
 import { templateChannelAssignments, templateChannelModules } from '../../../packages/shared/src/server-template.ts';
 import { applyServerTemplate, previewServerTemplate, readTemplateInventory } from './services/server-template.ts';
 import crypto from 'crypto';
@@ -45,7 +46,7 @@ import {
   type ServerDiscoverySnapshot,
 } from '../../../packages/shared/src/types.ts';
 import { LEGACY_ROLE_SPECS } from '../../../packages/shared/src/legacy-template.ts';
-import { buildDiscordSlashCommandsJson, commandsForModules, executeSlashCommand, type DiscordCommandExecutor } from './commands/registry.ts';
+import { buildDiscordSlashCommandsJson, commandsForModules, configurableCommandRoots, executeSlashCommand, type DiscordCommandExecutor } from './commands/registry.ts';
 import { createDisabledModules } from '../../../packages/shared/src/guild-modules.ts';
 import { dispatchLiveSetupButton, handleLiveSlashSetup } from './commands/setup.ts';
 import { RuleBasedAutoModEngine } from './services/automod.ts';
@@ -110,6 +111,8 @@ export function extractDiscordInteractionArgs(
   walk(options);
   return args;
 }
+
+const builtInCommandNames = new Set(['setup', ...configurableCommandRoots]);
 
 export class ShadowSlayersBotClient {
   private client: Client | null = null;
@@ -1154,7 +1157,10 @@ export class ShadowSlayersBotClient {
 
     const registration = (async () => {
       const guild = await this.db.getGuild(guildId);
-      const payload = buildDiscordSlashCommandsJson(commandsForModules(guild?.modules ?? createDisabledModules(), guild?.disabledCommandRoots));
+      const payload = [
+        ...buildDiscordSlashCommandsJson(commandsForModules(guild?.modules ?? createDisabledModules(), guild?.disabledCommandRoots)),
+        ...publishedCustomCommandDefinitions(guild?.customCommands ?? [], builtInCommandNames),
+      ];
       const hash = crypto.createHash('sha256').update(JSON.stringify(payload)).digest('hex');
       if (this.guildCommandHashes.get(guildId) === hash) return;
       const rest = new REST().setToken(botToken);
@@ -1515,6 +1521,19 @@ export class ShadowSlayersBotClient {
           discordGuild: liveGuild as unknown as GuildLike,
           db: this.db,
         });
+        return;
+      }
+
+      if (liveGuild && !builtInCommandNames.has(interaction.commandName)) {
+        try {
+          await executeCustomCommand(interaction, liveGuild, this.db);
+        } catch {
+          const content = interaction.locale === 'sv-SE'
+            ? 'Det gick inte att bekräfta att kommandot slutfördes.'
+            : 'Could not confirm that the command completed.';
+          if (interaction.deferred) await interaction.editReply({ content }).catch(() => undefined);
+          else if (!interaction.replied) await interaction.reply({ content, ephemeral: true }).catch(() => undefined);
+        }
         return;
       }
 
