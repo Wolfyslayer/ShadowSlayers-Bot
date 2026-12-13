@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { setTimeout } from 'node:timers/promises';
 
-assert.notEqual(process.getuid(), 0);
+if (typeof process.getuid === 'function') {
+  assert.notEqual(process.getuid(), 0);
+}
 const url = 'http://127.0.0.1:8080';
 let live;
 for (let attempt = 0; attempt < 15; attempt++) {
